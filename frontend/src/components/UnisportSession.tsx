@@ -203,7 +203,7 @@ export function SportSession({ offer, actions, onDetails, onSport, conflict = fa
         <Star size={19} fill={actions.favourite ? 'currentColor' : 'none'} aria-hidden="true" className="motion-safe:transition-transform active:scale-90" />
       </Button>
     </div>
-    {showReminder && <ReminderBell active={actions.reminded} onToggle={actions.toggleReminder} />}
+    {showReminder && <div className="w-11 shrink-0"><ReminderBell active={actions.reminded} onToggle={actions.toggleReminder} /></div>}
     {showRegistration && <div className={`unisport-registration-action min-w-11 flex-1 ${details && actionTone === 'registered' ? 'bg-rose-50 dark:bg-rose-950/40' : ''}`}><RegistrationAction offer={offer} actions={actions} cardAction loginHintId={loginHintId} /></div>}
     {showAuto && actions.autoSignIn && <div className="unisport-auto-action min-w-0 flex-[1.25]"><UnisportAutosignIn {...actions.autoSignIn} /></div>}
   </div>;

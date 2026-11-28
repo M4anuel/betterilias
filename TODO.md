@@ -14,6 +14,8 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
 
 ## Unisport integration (in progress)
 
+- [x] Match the reminder bell divider to the other offer actions (1.14.1).
+
 - [x] Add a reminder bell to offers with a scheduled registration opening (1.14.0).
 
 - [x] Highlight the connection hint when signed-out users hover or focus Register (1.13.7).
