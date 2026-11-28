@@ -2621,6 +2621,7 @@
   "unisport.card_opening_later": "Anmeldung öffnet später",
   "unisport.card_previous_day": "Anmeldung am Vortag ab {time} Uhr",
   "unisport.card_reminder_title": "Die Anmeldung ist noch nicht geöffnet!",
+  "unisport.card_reminder_set": "Erinnerung gesetzt",
   "unisport.card_remind_instead": "Stattdessen erinnern",
   "unisport.card_reminder_question": "Möchtest du eine Erinnerung für den Anmeldestart speichern?",
   "unisport.card_reminder_local": "Gespeicherte Erinnerungen findest du unter Mein Sport. Dort kannst du sie für deinen Kalender herunterladen.",

@@ -253,7 +253,9 @@ function ReminderBell({ active, onToggle, inDialog = false, disabled = false }: 
   active: boolean; onToggle: () => void; inDialog?: boolean; disabled?: boolean;
 }) {
   const [swing, setSwing] = useState(false);
-  const label = t(inDialog ? 'unisport.card_remind_instead' : 'unisport.save_reminder');
+  const label = inDialog
+    ? t(active ? 'unisport.card_reminder_set' : 'unisport.card_remind_instead')
+    : t('unisport.save_reminder');
   const appearance = inDialog
     ? 'w-full !max-w-60 disabled:!cursor-not-allowed'
     : `!rounded-none ${active ? 'text-teal-800 dark:text-teal-300' : 'text-slate-600 dark:text-slate-300'}`;

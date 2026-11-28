@@ -194,7 +194,8 @@ def test_explore_schedule_conflicts_and_opening_reminders(workflow_page, width, 
     dialog.wait_for(state='hidden')
     page.evaluate('toggleAutoSignIn(false)')
     register.click()
-    reminder = dialog.get_by_role('button', name=tr['unisport.card_remind_instead'], exact=True)
+    reminder = dialog.locator('.unisport-reminder-bell')
+    assert reminder.get_attribute('aria-label') == tr['unisport.card_remind_instead']
     assert not dialog.get_by_role('button', name=tr['unisport.autosign_in'], exact=True).is_visible()
     assert reminder.evaluate("""button => {
         const {left, width} = button.getBoundingClientRect();
@@ -205,6 +206,7 @@ def test_explore_schedule_conflicts_and_opening_reminders(workflow_page, width, 
     reminder.click()
     assert reminder.get_attribute('aria-pressed') == 'true'
     reminder.locator('svg[data-active="true"]').wait_for()
+    assert reminder.inner_text() == tr['unisport.card_reminder_set']
     page.screenshot(path=str(screenshots / f'reminder-dialog-{width}-{height}-{code}-{scheme}.png'), animations='disabled')
     reminder.press('Space')
     assert reminder.get_attribute('aria-pressed') == 'false'
