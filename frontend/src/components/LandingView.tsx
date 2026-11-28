@@ -253,12 +253,12 @@ export const LandingView: React.FC<LandingViewProps> = ({
           <div className="lg:col-span-7 order-2 lg:order-1">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div
-                onClick={() => setZoomedImage({ src: getImageSrc('customizable_sidenav_result'), title: t("landing.feature_custom_title") })}
+                onClick={() => setZoomedImage({ src: getImageSrc('customizable_sidenav_result'), title: t("landing.custom_sidebar_result") })}
                 className="group relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg cursor-pointer hover:shadow-xl transition"
               >
                 <img
                   src={getImageSrc('customizable_sidenav_result')}
-                  alt={t("landing.feature_custom_title")}
+                  alt={t("landing.custom_sidebar_result")}
                   className="w-full h-auto object-cover"
                 />
                 <div className="absolute bottom-2 left-2 right-2 px-2.5 py-1 rounded-lg bg-slate-900/70 text-white text-[11px] font-semibold backdrop-blur-xs">
@@ -266,12 +266,12 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 </div>
               </div>
               <div
-                onClick={() => setZoomedImage({ src: getImageSrc('customizable_settings'), title: t("landing.feature_custom_title") })}
+                onClick={() => setZoomedImage({ src: getImageSrc('customizable_settings'), title: t("landing.custom_settings_palette") })}
                 className="group relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg cursor-pointer hover:shadow-xl transition"
               >
                 <img
                   src={getImageSrc('customizable_settings')}
-                  alt={t("landing.feature_custom_title")}
+                  alt={t("landing.custom_settings_palette")}
                   className="w-full h-auto object-cover"
                 />
                 <div className="absolute bottom-2 left-2 right-2 px-2.5 py-1 rounded-lg bg-slate-900/70 text-white text-[11px] font-semibold backdrop-blur-xs">
@@ -447,12 +447,12 @@ export const LandingView: React.FC<LandingViewProps> = ({
           <div className="lg:col-span-7">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div
-                onClick={() => setZoomedImage({ src: getImageSrc('assignments_details'), title: t("landing.feature_exercises_title") })}
+                onClick={() => setZoomedImage({ src: getImageSrc('assignments_details'), title: t("landing.student_submissions") })}
                 className="group relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg cursor-pointer hover:shadow-xl transition"
               >
                 <img
                   src={getImageSrc('assignments_details')}
-                  alt={t("landing.feature_exercises_title")}
+                  alt={t("landing.student_submissions")}
                   className="w-full h-auto object-cover"
                 />
                 <div className="absolute bottom-2 left-2 right-2 px-2.5 py-1 rounded-lg bg-slate-900/70 text-white text-[11px] font-semibold backdrop-blur-xs">
@@ -460,12 +460,12 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 </div>
               </div>
               <div
-                onClick={() => setZoomedImage({ src: getImageSrc('assignments_correction'), title: t("landing.feature_exercises_title") })}
+                onClick={() => setZoomedImage({ src: getImageSrc('assignments_correction'), title: t("landing.ta_grading_toolbar") })}
                 className="group relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg cursor-pointer hover:shadow-xl transition"
               >
                 <img
                   src={getImageSrc('assignments_correction')}
-                  alt={t("landing.feature_exercises_title")}
+                  alt={t("landing.ta_grading_toolbar")}
                   className="w-full h-auto object-cover"
                 />
                 <div className="absolute bottom-2 left-2 right-2 px-2.5 py-1 rounded-lg bg-slate-900/70 text-white text-[11px] font-semibold backdrop-blur-xs">

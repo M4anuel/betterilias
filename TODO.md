@@ -3,6 +3,7 @@
 Unchecked items are unfinished; completed work is listed separately below. Current behavior and limitations are also recorded in [`docs/ILIAS_SUPPORT_MATRIX.md`](docs/ILIAS_SUPPORT_MATRIX.md) and [`docs/COURSE_MANAGEMENT_SPECIFICATION.md`](docs/COURSE_MANAGEMENT_SPECIFICATION.md).
 
 - [x] Refresh the About page previews with repeatable browser captures of fictional course data (1.14.2).
+- [x] Match the About preview captions and zoom titles to the screens shown (1.14.3).
 
 ## Reviewed audit follow-ups
 
