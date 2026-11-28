@@ -147,7 +147,8 @@ python -m pytest tests/capture_about_screenshots.py -q
 On Bash, run the last command as
 `BETTERILIAS_CAPTURE_ABOUT=1 python -m pytest tests/capture_about_screenshots.py -q`.
 The capture uses a fixed fictional semester, browser-local API responses and a
-synthetic lecture clip. It blocks external requests and writes the JPEGs to
+synthetic lecture clip. Lecturer names are illustrative and do not represent
+actual course assignments. The capture blocks external requests and writes the JPEGs to
 `frontend/public` after all captures succeed. Review the light and dark images
 and include any updates alongside the relevant UI changes.
 

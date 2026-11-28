@@ -4,6 +4,7 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
 
 - [x] Refresh the About page previews with repeatable browser captures of fictional course data (1.14.2).
 - [x] Match the About preview captions and zoom titles to the screens shown (1.14.3).
+- [x] Refine the About examples for course lecturers, saved navigation, settings, timetable, grading and LaTeX (1.14.4).
 
 ## Reviewed audit follow-ups
 
