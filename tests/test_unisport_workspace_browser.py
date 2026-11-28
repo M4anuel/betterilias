@@ -203,10 +203,12 @@ def test_explore_schedule_conflicts_and_opening_reminders(workflow_page, width, 
         return Math.abs(left + width / 2 - dialog.left - dialog.width / 2) < 2;
     }""")
     assert reminder.get_attribute('aria-pressed') == 'false'
+    bell_position = reminder.locator('svg').bounding_box()
     reminder.click()
     assert reminder.get_attribute('aria-pressed') == 'true'
     reminder.locator('svg[data-active="true"]').wait_for()
     assert reminder.inner_text() == tr['unisport.card_reminder_set']
+    assert reminder.locator('svg').bounding_box() == bell_position
     page.screenshot(path=str(screenshots / f'reminder-dialog-{width}-{height}-{code}-{scheme}.png'), animations='disabled')
     reminder.press('Space')
     assert reminder.get_attribute('aria-pressed') == 'false'

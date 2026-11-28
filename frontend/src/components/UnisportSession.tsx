@@ -257,7 +257,7 @@ function ReminderBell({ active, onToggle, inDialog = false, disabled = false }: 
     ? t(active ? 'unisport.card_reminder_set' : 'unisport.card_remind_instead')
     : t('unisport.save_reminder');
   const appearance = inDialog
-    ? 'w-full !max-w-60 disabled:!cursor-not-allowed'
+    ? 'relative w-full !max-w-60 !px-10 disabled:!cursor-not-allowed'
     : `!rounded-none ${active ? 'text-teal-800 dark:text-teal-300' : 'text-slate-600 dark:text-slate-300'}`;
   return <Button variant={inDialog ? 'primary' : 'ghost'} size={inDialog ? 'default' : 'icon'}
     aria-label={label} title={inDialog ? undefined : t(active ? 'unisport.reminder_saved' : 'unisport.save_reminder')}
@@ -266,7 +266,9 @@ function ReminderBell({ active, onToggle, inDialog = false, disabled = false }: 
       setSwing(!active);
       onToggle();
     }}>
-    <ReminderBellIcon active={active} swing={swing} />
+    <span className={inDialog ? 'absolute inset-y-0 left-3 flex items-center' : undefined}>
+      <ReminderBellIcon active={active} swing={swing} />
+    </span>
     {inDialog && <span>{label}</span>}
   </Button>;
 }
