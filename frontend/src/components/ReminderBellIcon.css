@@ -1,0 +1,33 @@
+.unisport-bell-wave {
+  opacity: 0;
+  transform: scale(.55);
+  transform-origin: 12px 9px;
+}
+
+svg[data-active="true"] .unisport-bell-wave {
+  opacity: 1;
+  transform: scale(1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .unisport-bell-wave {
+    transition: opacity 120ms ease-out, transform 200ms cubic-bezier(.2, .75, .3, 1);
+  }
+
+  svg[data-active="true"] .unisport-bell-wave {
+    transition-delay: 90ms;
+  }
+
+  .unisport-bell-swing {
+    transform-origin: 12px 4px;
+    animation: unisport-bell-swing 460ms ease-in-out;
+  }
+}
+
+@keyframes unisport-bell-swing {
+  18% { transform: rotate(-18deg); }
+  38% { transform: rotate(15deg); }
+  58% { transform: rotate(-9deg); }
+  78% { transform: rotate(5deg); }
+  92% { transform: rotate(-2deg); }
+}

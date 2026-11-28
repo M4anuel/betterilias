@@ -7,6 +7,7 @@ import { Button, IconButton } from './ui/Button';
 import { UnisportBooking } from './UnisportBooking';
 import { DialogShell } from './ui/DialogShell';
 import { UnisportAutosignIn } from './UnisportAutosignIn';
+import { ReminderBellIcon } from './ReminderBellIcon';
 import './UnisportSession.css';
 
 export type SportAccount = { credential: string; scope?: string | null; affiliation: string | null };
@@ -193,16 +194,18 @@ export function SportSession({ offer, actions, onDetails, onSport, conflict = fa
       (!actions.account.scope || !actions.account.affiliation) &&
       <p id={loginHintId} className="unisport-login-hint">{t('unisport.booking_login')}</p>}
   </div>;
+  const showReminder = !actions.registered && state === 'opening' && instant(offer.opens) > actions.now;
   const actionBar = <div className="relative z-10 flex min-w-0 divide-x divide-slate-200 border-t border-slate-200 [border-bottom-left-radius:inherit] [border-bottom-right-radius:inherit] dark:divide-slate-700 dark:border-slate-700">
-    <div className={showRegistration || showAuto ? 'w-11 shrink-0' : 'min-w-11 flex-1'}>
+    <div className={showRegistration || showAuto || showReminder ? 'w-11 shrink-0' : 'min-w-11 flex-1'}>
       <Button variant="ghost" title={t('unisport.favourite_named', { name: offer.title })}
         aria-label={t('unisport.favourite_named', { name: offer.title })} aria-pressed={actions.favourite} onClick={actions.toggleFavourite}
         className={`w-full !rounded-none !px-1 ${actions.favourite ? 'text-amber-700 dark:text-amber-300' : 'text-slate-600 dark:text-slate-300'}`}>
         <Star size={19} fill={actions.favourite ? 'currentColor' : 'none'} aria-hidden="true" className="motion-safe:transition-transform active:scale-90" />
       </Button>
     </div>
+    {showReminder && <ReminderBell active={actions.reminded} onToggle={actions.toggleReminder} />}
     {showRegistration && <div className={`unisport-registration-action min-w-11 flex-1 ${details && actionTone === 'registered' ? 'bg-rose-50 dark:bg-rose-950/40' : ''}`}><RegistrationAction offer={offer} actions={actions} cardAction loginHintId={loginHintId} /></div>}
-    {showAuto && actions.autoSignIn && <div className="min-w-0 flex-[1.25]"><UnisportAutosignIn {...actions.autoSignIn} /></div>}
+    {showAuto && actions.autoSignIn && <div className="unisport-auto-action min-w-0 flex-[1.25]"><UnisportAutosignIn {...actions.autoSignIn} /></div>}
   </div>;
 
   if (details) return <div data-registration={actionTone} className="unisport-session space-y-3">
@@ -241,4 +244,17 @@ export function SportSession({ offer, actions, onDetails, onSport, conflict = fa
     </div>
     {actionBar}
   </article>;
+}
+
+function ReminderBell({ active, onToggle }: { active: boolean; onToggle: () => void }) {
+  const [swing, setSwing] = useState(false);
+  const label = t('unisport.save_reminder');
+  return <IconButton variant="ghost" label={label} title={t(active ? 'unisport.reminder_saved' : 'unisport.save_reminder')}
+    aria-pressed={active} className={`unisport-reminder-bell !rounded-none ${active ? 'text-teal-800 dark:text-teal-300' : 'text-slate-600 dark:text-slate-300'}`}
+    onClick={() => {
+      setSwing(!active);
+      onToggle();
+    }}>
+    <ReminderBellIcon active={active} swing={swing} />
+  </IconButton>;
 }

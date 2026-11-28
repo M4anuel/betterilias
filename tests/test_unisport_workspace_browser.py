@@ -128,6 +128,13 @@ def test_explore_schedule_conflicts_and_opening_reminders(workflow_page, width, 
     page.keyboard.press('Escape')
     booked_details.wait_for(state='hidden')
     opening_card = page.get_by_role('article', name='Flow training', exact=True)
+    bell = opening_card.get_by_role('button', name=tr['unisport.save_reminder'], exact=True)
+    assert bell.get_attribute('aria-pressed') == 'false'
+    bell.press('Space')
+    assert bell.get_attribute('aria-pressed') == 'true'
+    page.wait_for_function("getComputedStyle(document.querySelector('.unisport-reminder-bell[aria-pressed=true] .unisport-bell-wave')).opacity === '1'")
+    bell.click()
+    assert bell.get_attribute('aria-pressed') == 'false'
     opening_card.get_by_text(tr['unisport.card_type_daily'], exact=True).wait_for()
     opening_card.get_by_text(tr['unisport.card_one_place'], exact=True).wait_for()
     assert not opening_card.get_by_text(tr['unisport.card_opening_later'], exact=True).is_visible()

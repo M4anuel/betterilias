@@ -17,3 +17,20 @@
   25%, 75% { transform: translateX(2px); }
   50% { transform: translateX(-2px); }
 }
+
+.unisport-session:has(.unisport-reminder-bell) .unisport-auto-action {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 430px) {
+  .unisport-session:has(.unisport-reminder-bell) .unisport-auto-action > button {
+    flex-direction: column;
+    height: 100%;
+    padding-block: .25rem;
+    font-size: .75rem;
+  }
+
+  .unisport-session:has(.unisport-reminder-bell) .unisport-registration-action > button {
+    height: 100%;
+  }
+}
