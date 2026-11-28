@@ -132,6 +132,25 @@ for configuration and verification details.
 
 ## Authenticate
 
+### Refresh About page screenshots
+
+Regenerate the previews after changing a screen featured on the About page.
+With the frontend dependencies installed, build the app and run the capture
+with Playwright Chromium installed (`python -m playwright install chromium`).
+
+```powershell
+npm --prefix frontend run build
+$env:BETTERILIAS_CAPTURE_ABOUT = '1'
+python -m pytest tests/capture_about_screenshots.py -q
+```
+
+On Bash, run the last command as
+`BETTERILIAS_CAPTURE_ABOUT=1 python -m pytest tests/capture_about_screenshots.py -q`.
+The capture uses a fixed fictional semester, browser-local API responses and a
+synthetic lecture clip. It blocks external requests and writes the JPEGs to
+`frontend/public` after all captures succeed. Review the light and dark images
+and include any updates alongside the relevant UI changes.
+
 ### Browser extension
 
 1. Install the companion extension using the instructions for

@@ -55,8 +55,6 @@ export const LandingView: React.FC<LandingViewProps> = ({
   }, [imageThemeOverride]);
 
   const getImageSrc = (baseName: string) => {
-    // If it's the calendar (which only has calendar.jpg)
-    if (baseName === 'calendar') return '/calendar.jpg';
     return isDarkActive ? `/${baseName}_dark.jpg` : `/${baseName}_light.jpg`;
   };
 
