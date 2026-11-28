@@ -7,6 +7,7 @@ import { Button, IconButton } from './ui/Button';
 import { UnisportBooking } from './UnisportBooking';
 import { DialogShell } from './ui/DialogShell';
 import { UnisportAutosignIn } from './UnisportAutosignIn';
+import './UnisportSession.css';
 
 export type SportAccount = { credential: string; scope?: string | null; affiliation: string | null };
 export type SessionActions = {
@@ -52,7 +53,9 @@ export function SportFavourite({ label, active, toggle }: { label: string; activ
   </IconButton>;
 }
 
-export function RegistrationAction({ offer, actions, cardAction = false }: { offer: UnisportOffer; actions: SessionActions; cardAction?: boolean }) {
+export function RegistrationAction({ offer, actions, cardAction = false, loginHintId }: {
+  offer: UnisportOffer; actions: SessionActions; cardAction?: boolean; loginHintId?: string;
+}) {
   const [reminderOpen, setReminderOpen] = useState(false);
   const { account, registered, canCancel, now } = actions;
   const state = registrationState(offer, now);
@@ -94,9 +97,10 @@ export function RegistrationAction({ offer, actions, cardAction = false }: { off
       offerId={offer.id} begin={offer.begin} kind={kind} quick={quick} cardAction={cardAction}
       onBookingClosed={actions.onBookingClosed} />;
   }
-  if (bookingAllowed && !account.affiliation) {
-    if (cardAction) return <Button variant="ghost" disabled className="unisport-register-button w-full !rounded-none !px-1"
-      title={t('unisport.booking_login')}>{t('unisport.card_register')}</Button>;
+  if (bookingAllowed && (!account.scope || !account.affiliation)) {
+    if (cardAction) return <Button variant="ghost" aria-disabled="true" aria-describedby={loginHintId}
+      className="unisport-connect-required w-full !cursor-not-allowed !rounded-none !px-1 opacity-60">
+      {t(registered ? 'unisport.card_cancel' : 'unisport.card_register')}</Button>;
     return <span className="text-sm text-slate-600 dark:text-slate-400">{t('unisport.booking_login')}</span>;
   }
   return cardAction && !registered
@@ -123,6 +127,7 @@ export function SportSession({ offer, actions, onDetails, onSport, conflict = fa
 }) {
   const language = useLanguage();
   const tooltip = useId();
+  const loginHintId = useId();
   const state = registrationState(offer, actions.now);
   const type = cardOfferType(offer);
   const levels = skillLevels(offer.level);
@@ -184,8 +189,9 @@ export function SportSession({ offer, actions, onDetails, onSport, conflict = fa
         : t('unisport.registration_opens', { time: registrationDate(offer.opens, language) })}</p>}
       {closingTime && <p>{t('unisport.registration_closes', { time: registrationDate(offer.closes, language) })}</p>}
     </div>}
-    {showRegistration && !actions.registered && (state === 'available' || state === 'check') && !actions.account.affiliation &&
-      <p>{t('unisport.booking_login')}</p>}
+    {showRegistration && (actions.registered || state === 'available' || state === 'check') &&
+      (!actions.account.scope || !actions.account.affiliation) &&
+      <p id={loginHintId} className="unisport-login-hint">{t('unisport.booking_login')}</p>}
   </div>;
   const actionBar = <div className="relative z-10 flex min-w-0 divide-x divide-slate-200 border-t border-slate-200 [border-bottom-left-radius:inherit] [border-bottom-right-radius:inherit] dark:divide-slate-700 dark:border-slate-700">
     <div className={showRegistration || showAuto ? 'w-11 shrink-0' : 'min-w-11 flex-1'}>
@@ -195,11 +201,11 @@ export function SportSession({ offer, actions, onDetails, onSport, conflict = fa
         <Star size={19} fill={actions.favourite ? 'currentColor' : 'none'} aria-hidden="true" className="motion-safe:transition-transform active:scale-90" />
       </Button>
     </div>
-    {showRegistration && <div className={`unisport-registration-action min-w-11 flex-1 ${details && actionTone === 'registered' ? 'bg-rose-50 dark:bg-rose-950/40' : ''}`}><RegistrationAction offer={offer} actions={actions} cardAction /></div>}
+    {showRegistration && <div className={`unisport-registration-action min-w-11 flex-1 ${details && actionTone === 'registered' ? 'bg-rose-50 dark:bg-rose-950/40' : ''}`}><RegistrationAction offer={offer} actions={actions} cardAction loginHintId={loginHintId} /></div>}
     {showAuto && actions.autoSignIn && <div className="min-w-0 flex-[1.25]"><UnisportAutosignIn {...actions.autoSignIn} /></div>}
   </div>;
 
-  if (details) return <div data-registration={actionTone} className="space-y-3">
+  if (details) return <div data-registration={actionTone} className="unisport-session space-y-3">
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] items-start gap-x-4 text-sm">
       <div className="min-w-0 space-y-2">{logistics}{registration}</div>
       <div className="flex min-w-0 flex-col items-end gap-2 text-right">
@@ -212,7 +218,7 @@ export function SportSession({ offer, actions, onDetails, onSport, conflict = fa
 
   const legend = 'unisport-offer-legend absolute -top-px left-2 z-20 max-w-[calc(100%-1rem)] -translate-y-1/2 px-1.5 text-xs font-semibold text-teal-800 dark:text-teal-300';
   return <article aria-labelledby={tooltip} data-registration={actionTone}
-    className="unisport-offer-card relative isolate mt-5 flex min-w-0 flex-col rounded-xl border border-slate-300 dark:border-slate-700">
+    className="unisport-session unisport-offer-card relative isolate mt-5 flex min-w-0 flex-col rounded-xl border border-slate-300 dark:border-slate-700">
     {!hideSport && offer.sport && (onSport
       ? <SportExploreLink sport={offer.sport} onNavigate={onSport}
         className={`${legend} min-w-11 underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-teal-500 after:absolute after:-top-2.5 after:-bottom-0.5 after:inset-x-0`} />

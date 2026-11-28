@@ -14,6 +14,38 @@ pytestmark = pytest.mark.skipif(os.environ.get('BETTERILIAS_BROWSER_TESTS') != '
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.parametrize('width,code,scheme,motion', [(320, 'de', 'dark', 'reduce'), (1280, 'en', 'light', 'no-preference')])
+def test_signed_out_register_points_to_connection_hint(workflow_page, width, code, scheme, motion):
+    page = workflow_page
+    page.set_viewport_size({'width': width, 'height': 850})
+    page.emulate_media(reduced_motion=motion)
+    tr = language(page, code, scheme)
+    item = {**offer(), 'registration_state': 1, 'opens': '', 'closes': '',
+            'begin': (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()}
+    page.evaluate('''async offer => {
+        const {SportSession} = await import('/src/components/UnisportSession.tsx');
+        mountAudit(SportSession, {offer, actions: {
+            now: Date.now(), account: {affiliation: null}, toggleFavourite: () => {},
+        }});
+    }''', item)
+    card = page.get_by_role('article')
+    hint = card.get_by_text(tr['unisport.booking_login'], exact=True)
+    register = card.get_by_role('button', name=tr['unisport.card_register'], exact=True)
+    assert register.is_disabled()
+    assert register.get_attribute('aria-describedby') == hint.get_attribute('id')
+    initial = hint.evaluate('(element) => getComputedStyle(element).color')
+    register.hover()
+    assert register.evaluate('(element) => getComputedStyle(element).cursor') == 'not-allowed'
+    assert hint.evaluate('(element) => getComputedStyle(element).color') != initial
+    expected = 'none' if motion == 'reduce' else 'unisport-login-nudge'
+    assert hint.evaluate('(element) => getComputedStyle(element).animationName') == expected
+    page.mouse.move(0, 0)
+    card.get_by_role('button').first.focus()
+    page.keyboard.press('Tab')
+    assert register.evaluate('(element) => document.activeElement === element')
+    assert hint.evaluate('(element) => getComputedStyle(element).color') != initial
+
+
 @pytest.mark.parametrize('width,height', [(320, 740), (390, 844), (430, 844), (768, 850), (1280, 900), (844, 390)])
 @pytest.mark.parametrize('code,scheme', [('en', 'light'), ('de', 'dark')])
 def test_explore_schedule_conflicts_and_opening_reminders(workflow_page, width, height, code, scheme):

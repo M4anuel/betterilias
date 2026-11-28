@@ -1,0 +1,19 @@
+.unisport-session:has(.unisport-connect-required:is(:hover, :focus-visible, :active)) .unisport-login-hint {
+  color: var(--color-teal-800);
+  font-weight: 600;
+}
+
+.dark .unisport-session:has(.unisport-connect-required:is(:hover, :focus-visible, :active)) .unisport-login-hint {
+  color: var(--color-teal-300);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .unisport-session:has(.unisport-connect-required:is(:hover, :focus-visible, :active)) .unisport-login-hint {
+    animation: unisport-login-nudge 320ms ease-out;
+  }
+}
+
+@keyframes unisport-login-nudge {
+  25%, 75% { transform: translateX(2px); }
+  50% { transform: translateX(-2px); }
+}

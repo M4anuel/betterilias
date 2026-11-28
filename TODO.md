@@ -14,6 +14,8 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
 
 ## Unisport integration (in progress)
 
+- [x] Highlight the connection hint when signed-out users hover or focus Register (1.13.7).
+
 - [x] Preserve simple formatting in offer details and widen information to 60ch (1.13.6).
 
 - [x] Space UniSport cards apart and reserve the title underline for the sport link (1.13.5).
