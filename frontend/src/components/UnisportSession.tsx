@@ -58,6 +58,7 @@ export function RegistrationAction({ offer, actions, cardAction = false, loginHi
   offer: UnisportOffer; actions: SessionActions; cardAction?: boolean; loginHintId?: string;
 }) {
   const [reminderOpen, setReminderOpen] = useState(false);
+  const language = useLanguage();
   const { account, registered, canCancel, now } = actions;
   const state = registrationState(offer, now);
   const start = instant(offer.begin);
@@ -68,18 +69,20 @@ export function RegistrationAction({ offer, actions, cardAction = false, loginHi
     </Button>;
   }
   if ((state === 'opening' || cardAction && reminderOpen) && !registered) {
+    const opening = cardOfferType(offer) === 'daily'
+      ? sportClock(instant(offer.opens))
+      : registrationDate(offer.opens, language);
     if (cardAction) return <>
       <Button variant="ghost" disabled={offerAvailability(offer).kind === 'full'}
         className="unisport-register-button w-full !rounded-none !px-1 text-slate-600 dark:text-slate-300"
         aria-haspopup="dialog" onClick={() => setReminderOpen(true)}>{t('unisport.card_register')}</Button>
-      {reminderOpen && <DialogShell title={t('unisport.card_opening_later')} size="small" onRequestClose={() => setReminderOpen(false)}
-        description={t('unisport.card_reminder_question')} className="unisport-booking-dialog">
-        <div className="grid gap-2 sm:flex sm:flex-wrap">
-          <Button variant="primary" onClick={() => {
-            if (!actions.reminded) actions.toggleReminder();
-            setReminderOpen(false);
-          }}><Bell size={16} aria-hidden="true" />{t(actions.reminded ? 'unisport.reminder_saved' : 'unisport.save_reminder')}</Button>
-          <Button onClick={() => setReminderOpen(false)}>{t('Schliessen')}</Button>
+      {reminderOpen && <DialogShell title={t('unisport.card_reminder_title')} size="small" dismissOnBackdrop
+        onRequestClose={() => setReminderOpen(false)}
+        description={opening ? t('unisport.registration_opens', { time: opening }) : undefined}>
+        <div className={actions.autoSignIn ? 'grid gap-2 sm:grid-cols-2' : 'flex justify-center'}>
+          <ReminderBell active={actions.reminded} onToggle={actions.toggleReminder}
+            inDialog disabled={!opening || instant(offer.opens) <= now} />
+          {actions.autoSignIn && <UnisportAutosignIn {...actions.autoSignIn} inDialog />}
         </div>
         <p className="mt-2 text-sm">{t('unisport.card_reminder_local')}</p>
       </DialogShell>}
@@ -246,15 +249,22 @@ export function SportSession({ offer, actions, onDetails, onSport, conflict = fa
   </article>;
 }
 
-function ReminderBell({ active, onToggle }: { active: boolean; onToggle: () => void }) {
+function ReminderBell({ active, onToggle, inDialog = false, disabled = false }: {
+  active: boolean; onToggle: () => void; inDialog?: boolean; disabled?: boolean;
+}) {
   const [swing, setSwing] = useState(false);
-  const label = t('unisport.save_reminder');
-  return <IconButton variant="ghost" label={label} title={t(active ? 'unisport.reminder_saved' : 'unisport.save_reminder')}
-    aria-pressed={active} className={`unisport-reminder-bell !rounded-none ${active ? 'text-teal-800 dark:text-teal-300' : 'text-slate-600 dark:text-slate-300'}`}
+  const label = t(inDialog ? 'unisport.card_remind_instead' : 'unisport.save_reminder');
+  const appearance = inDialog
+    ? 'w-full !max-w-60 disabled:!cursor-not-allowed'
+    : `!rounded-none ${active ? 'text-teal-800 dark:text-teal-300' : 'text-slate-600 dark:text-slate-300'}`;
+  return <Button variant={inDialog ? 'primary' : 'ghost'} size={inDialog ? 'default' : 'icon'}
+    aria-label={label} title={inDialog ? undefined : t(active ? 'unisport.reminder_saved' : 'unisport.save_reminder')}
+    aria-pressed={active} disabled={disabled} className={`unisport-reminder-bell ${appearance}`}
     onClick={() => {
       setSwing(!active);
       onToggle();
     }}>
     <ReminderBellIcon active={active} swing={swing} />
-  </IconButton>;
+    {inDialog && <span>{label}</span>}
+  </Button>;
 }

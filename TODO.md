@@ -18,6 +18,8 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
 
 ## Unisport integration (in progress)
 
+- [x] Centre the standalone reminder action and allow toggling it in the registration dialog (1.14.5).
+
 - [x] Match the reminder bell divider to the other offer actions (1.14.1).
 
 - [x] Add a reminder bell to offers with a scheduled registration opening (1.14.0).

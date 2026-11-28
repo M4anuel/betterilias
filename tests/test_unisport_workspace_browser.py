@@ -188,9 +188,32 @@ def test_explore_schedule_conflicts_and_opening_reminders(workflow_page, width, 
     register = opening_card.get_by_role('button', name=tr['unisport.card_register'], exact=True)
     register.click()
     dialog = page.get_by_role('dialog')
-    dialog.get_by_text(tr['unisport.card_reminder_question'], exact=True).wait_for()
-    dialog.get_by_role('button', name=tr['unisport.save_reminder'], exact=True).click()
+    dialog.get_by_role('heading', name=tr['unisport.card_reminder_title'], exact=True).wait_for()
+    assert dialog.get_by_role('button', name=tr['unisport.autosign_in'], exact=True).is_visible()
+    page.keyboard.press('Escape')
+    dialog.wait_for(state='hidden')
+    page.evaluate('toggleAutoSignIn(false)')
+    register.click()
+    reminder = dialog.get_by_role('button', name=tr['unisport.card_remind_instead'], exact=True)
+    assert not dialog.get_by_role('button', name=tr['unisport.autosign_in'], exact=True).is_visible()
+    assert reminder.evaluate("""button => {
+        const {left, width} = button.getBoundingClientRect();
+        const dialog = button.closest('dialog').getBoundingClientRect();
+        return Math.abs(left + width / 2 - dialog.left - dialog.width / 2) < 2;
+    }""")
+    assert reminder.get_attribute('aria-pressed') == 'false'
+    reminder.click()
+    assert reminder.get_attribute('aria-pressed') == 'true'
+    reminder.locator('svg[data-active="true"]').wait_for()
+    page.screenshot(path=str(screenshots / f'reminder-dialog-{width}-{height}-{code}-{scheme}.png'), animations='disabled')
+    reminder.press('Space')
+    assert reminder.get_attribute('aria-pressed') == 'false'
+    reminder.click()
+    dialog.get_by_role('button', name=tr['Schliessen'], exact=True).click()
+    dialog.wait_for(state='hidden')
     assert register.evaluate('(button) => button === document.activeElement')
+    assert opening_card.get_by_role('button', name=tr['unisport.save_reminder'], exact=True).get_attribute('aria-pressed') == 'true'
+    page.evaluate('toggleAutoSignIn(true)')
     page.screenshot(path=str(screenshots / f'cards-{width}-{height}-{code}-{scheme}.png'))
 
     # Click non-interactive card content instead of the title.

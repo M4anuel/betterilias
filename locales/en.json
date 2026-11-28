@@ -2620,6 +2620,8 @@
   "unisport.card_unavailable": "Registration unavailable",
   "unisport.card_opening_later": "Registration has not opened yet",
   "unisport.card_previous_day": "Registration opens the day before at {time}",
+  "unisport.card_reminder_title": "Registration has not opened yet!",
+  "unisport.card_remind_instead": "Remind me instead",
   "unisport.card_reminder_question": "Would you like to save a reminder for when registration opens?",
   "unisport.card_reminder_local": "Saved reminders appear in My Sport, where you can download them for your calendar.",
   "unisport.autosign_preview": "Preview",
