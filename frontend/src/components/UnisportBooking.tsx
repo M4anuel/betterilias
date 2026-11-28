@@ -1,14 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { Clock, ExternalLink, MapPin } from 'lucide-react';
 import { t, useLanguage } from '../lib/i18n';
 import { unisportFetch } from '../lib/unisport';
 import { clearPrivate } from '../lib/unisportCache';
-import { UnisportOffer, unisportDate } from '../lib/unisportOffers';
+import { instant, sportClock, type UnisportOffer } from '../lib/unisportOffers';
 import { useNavigationGuard } from '../lib/navigationGuard';
 import { Button } from './ui/Button';
 import { DialogShell } from './ui/DialogShell';
 import { FeedbackBanner } from './ui/FeedbackBanner';
 import { ErrorNotice } from './ErrorNotice';
-import { UnisportParticipants } from './UnisportParticipants';
 
 type Field = {
   id: string; kind: string; title: string; required: boolean;
@@ -23,6 +23,7 @@ type Props = {
   credential: string; scope: string; affiliation: string; offerId: number; begin: string;
   kind?: 'auto' | 'apply' | 'cancel'; quick?: boolean; onChanged?: () => void; onBookingClosed?: () => void;
   cardAction?: boolean;
+  offer?: UnisportOffer;
 };
 const control = 'min-h-12 w-full rounded-xl border border-slate-400 bg-white px-3 text-base focus-visible:outline-2 focus-visible:outline-teal-500 dark:border-slate-500 dark:bg-slate-950';
 const profileFields: Record<string, string> = {
@@ -33,8 +34,16 @@ const profileFields: Record<string, string> = {
   'phone number': 'tel', telefonnummer: 'tel', mobilnummer: 'tel',
 };
 
+function hasOnlyFreeCancellationTerms(offer: UnisportOffer) {
+  const feeTitles = new Set(['cancellation costs', 'cancellation fee', 'cancellation fees',
+    'annullationskosten', 'stornokosten', 'stornogebühr', 'abmeldekosten', 'abmeldegebühr']);
+  const fees = offer.infos?.filter(info => feeTitles.has(info.title.trim().toLowerCase())) ?? [];
+  return !offer.important && !offer.special && !offer.outage && fees.length === 1 &&
+    /^(?:none|no fees?|keine|keine gebühren)[.!]?$/i.test(fees[0].content.trim());
+}
+
 /** One mounted instance owns its form draft and exact account/occurrence receipt. */
-export function UnisportBooking({ credential, scope, affiliation, offerId, begin, kind = 'auto', quick = false, onChanged, onBookingClosed, cardAction }: Props) {
+export function UnisportBooking({ credential, scope, affiliation, offerId, begin, kind = 'auto', quick = false, onChanged, onBookingClosed, cardAction, offer }: Props) {
   const language = useLanguage();
   const prefix = useId();
   const [operation, setOperation] = useState<Operation | null>(null);
@@ -45,6 +54,7 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [needsCheck, setNeedsCheck] = useState(false);
+  const [inlineCancel, setInlineCancel] = useState<'waiting' | 'armed' | null>(null);
   const pending = useRef(false), alive = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const key = 'betterilias_unisport_booking:' + JSON.stringify(kind === 'cancel'
@@ -56,6 +66,11 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
     unisportFetch<Operation>(path, credential, method, body, undefined, scope, affiliation);
   useNavigationGuard({ isDirty: Object.keys(answers).length > 0 && operation?.phase === 'form', isPending: busy });
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  useEffect(() => {
+    if (inlineCancel !== 'waiting') return;
+    const timer = window.setTimeout(() => setInlineCancel('armed'), 500);
+    return () => window.clearTimeout(timer);
+  }, [inlineCancel]);
   useEffect(() => {
     if (!open || !operation) return;
     const heading = dialog.current?.querySelector('h2');
@@ -71,13 +86,17 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
       onChanged?.();
     }
   }
-  async function run(action: () => Promise<Operation>, showWhilePending = true) {
+  async function run(action: () => Promise<Operation>, showWhilePending = true, keepInline?: (next: Operation) => boolean) {
     if (pending.current) return;
     pending.current = true; setBusy(true); setError('');
     if (showWhilePending) setOpen(true);
+    let showResult = true;
     try {
       const next = await action();
-      if (alive.current) receive(next);
+      if (alive.current) {
+        receive(next);
+        showResult = !keepInline?.(next);
+      }
     } catch (failure) {
       if (alive.current) {
         setError(failure instanceof Error ? failure.message : t('unisport.read_failed'));
@@ -85,11 +104,21 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
       }
     } finally {
       pending.current = false;
-      if (alive.current) { setBusy(false); setOpen(true); }
+      if (alive.current) { setBusy(false); setOpen(showResult); }
     }
   }
   const check = () => void run(() => request(`/bookings/${operation?.intent || receipt}`));
   const start = () => {
+    if (pending.current || inlineCancel === 'waiting') return;
+    if (inlineCancel === 'armed' && operation) {
+      setInlineCancel(null);
+      void run(() => request(`/bookings/${operation.intent}`, 'POST', { step: 'start' }), false, next => {
+        if (next.phase !== 'confirmed') return false;
+        onBookingClosed?.();
+        return true;
+      });
+      return;
+    }
     if (operation) { setOpen(true); return; }
     if (receipt) { check(); return; }
     void run(async () => {
@@ -99,9 +128,28 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
       // without entering another write path.
       receive(prepared);
       return request(`/bookings/${prepared.intent}`, 'POST', { step: 'quick' });
-    }, !quick);
+    }, !quick && kind !== 'cancel', prepared => {
+      if (kind !== 'cancel' || prepared.kind !== 'cancel' || prepared.phase !== 'ready' ||
+          !hasOnlyFreeCancellationTerms(prepared.offer)) return false;
+      setInlineCancel('waiting');
+      return true;
+    });
   };
   const phase = operation?.phase;
+  const displayed = operation?.offer ?? offer;
+  const title = t((operation?.kind ?? kind) === 'cancel' ? 'unisport.cancel_registration' : 'unisport.registration_title');
+  const sport = displayed?.sport || offer?.sport;
+  const sportParams = new URLSearchParams({ view: 'unisport', sportView: 'explore', sport: sport ?? '' });
+  const semester = new URLSearchParams(location.search).get('semester');
+  if (semester) sportParams.set('semester', semester);
+  const startTime = instant(operation?.begin ?? begin);
+  const endTime = instant(displayed?.end);
+  const date = Number.isFinite(startTime) ? new Intl.DateTimeFormat(language === 'de' ? 'de-CH' : 'en-GB', {
+    timeZone: 'Europe/Zurich', weekday: 'long', year: 'numeric', month: 'short', day: 'numeric',
+  }).format(startTime) : '';
+  const time = [sportClock(startTime), endTime > startTime ? sportClock(endTime) : ''].filter(Boolean).join('–');
+  const venue = displayed?.location || displayed?.address;
+  const officialUrl = displayed?.url || offer?.url;
   const canSubmit = operation && ['ready', 'form', 'confirmation'].includes(operation.phase) && !needsCheck;
   const active = (field: Field): boolean => field.when.every(rule => {
     const parent = operation?.fields.find(item => item.id === rule.id);
@@ -158,22 +206,34 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
   }
 
   return <>
-    <Button variant={cardAction ? 'ghost' : quick ? 'primary' : 'outline'} loading={busy && !open} onClick={start}
+    <Button variant={inlineCancel ? 'danger' : cardAction ? 'ghost' : quick ? 'primary' : 'outline'}
+      disabled={inlineCancel === 'waiting'} loading={busy && !open} onClick={start}
       className={cardAction ? `unisport-register-button w-full !rounded-none !px-1 ${kind === 'cancel'
-        ? 'text-rose-800 dark:text-rose-200' : 'text-teal-800 dark:text-teal-300'}` : undefined}>
-      {t(cardAction ? kind === 'cancel' ? 'unisport.card_cancel' : 'unisport.card_register'
+        ? inlineCancel ? 'disabled:!cursor-not-allowed disabled:!opacity-100' : 'text-rose-800 dark:text-rose-200'
+        : 'text-teal-800 dark:text-teal-300'}` : inlineCancel ? 'disabled:!cursor-not-allowed disabled:!opacity-100' : undefined}>
+      {t(inlineCancel ? 'unisport.confirm_cancellation' : cardAction ? kind === 'cancel' ? 'unisport.card_cancel' : 'unisport.card_register'
         : kind === 'cancel' ? 'unisport.cancel_registration' : quick ? 'unisport.register_now' : 'unisport.manage_registration')}
     </Button>
-    {open && <DialogShell ref={dialog} title={t(operation?.kind === 'cancel' ? 'unisport.cancel_registration' : 'unisport.manage_registration')}
+    {open && <DialogShell ref={dialog} title={displayed?.title ? `${title} – ${displayed.title}` : title}
+      headerMeta={sport && <a href={`?${sportParams}`} className="inline-flex min-h-11 items-center text-sm font-semibold text-teal-800 underline dark:text-teal-300">{sport}</a>}
+      footer={officialUrl && <div className="flex justify-end">
+        <a href={officialUrl} target="_blank" rel="noopener noreferrer"
+          className="inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-semibold text-teal-800 underline focus-visible:outline-2 focus-visible:outline-teal-500 dark:text-teal-300">
+          {t('unisport.official_offer')}<ExternalLink size={15} aria-hidden="true" />
+        </a>
+      </div>}
       closeDisabled={busy} onRequestClose={() => {
         setOpen(false);
         if (operation?.phase === 'confirmed') onBookingClosed?.();
-      }} description={operation?.offer.title} className="unisport-booking-dialog">
+      }} className="unisport-booking-dialog">
       <div className="space-y-4">
+        {(date || venue) && <div className="space-y-1 text-sm">
+          {date && <p className="flex items-start gap-2 font-semibold"><Clock size={16} className="mt-0.5 shrink-0" aria-hidden="true" /><span>{date}{time && `, ${time}`}</span></p>}
+          {venue && <p className="flex items-start gap-2"><MapPin size={16} className="mt-0.5 shrink-0" aria-hidden="true" /><span>{venue}</span></p>}
+        </div>}
         {busy && <p role="status">{t('unisport.booking_pending')}</p>}
         {error && <ErrorNotice message={error} connectionInline />}
         {operation && <>
-          <p className="text-sm font-semibold">{unisportDate(operation.begin, language)}</p>
           {phase === 'ready' && <>
             <FeedbackBanner tone="warning" message={t(operation.kind === 'apply' ? 'unisport.booking_terms' : 'unisport.cancel_terms')} />
             {operation.offer.status && <p className="whitespace-pre-wrap text-sm">{operation.offer.status}</p>}
@@ -185,8 +245,6 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
           </>}
           {phase === 'confirmation' && <FeedbackBanner tone="warning" message={operation.confirmation} />}
           {phase === 'confirmed' && <FeedbackBanner tone="success" message={t(operation.kind === 'apply' ? 'unisport.registration_confirmed' : 'unisport.cancellation_confirmed')} />}
-          {(operation.kind === 'apply' && phase === 'confirmed' || operation.kind === 'cancel' && (phase === 'ready' || phase === 'confirmation')) &&
-            <UnisportParticipants offerUrl={operation.offer.url} scope={scope} affiliation={affiliation} />}
           {operation.provider_status && <p role="status" className="whitespace-pre-wrap text-sm font-semibold">{operation.provider_status}</p>}
           {phase === 'rejected' && <FeedbackBanner tone="error" message={operation.reason || t('unisport.booking_rejected')} />}
           {phase === 'unsupported' && <FeedbackBanner tone="warning" message={t('unisport.unsupported_form')} />}
@@ -218,8 +276,6 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
             setAnswers({}); setFilenames({}); setAccepted(false);
             void run(() => request(`/offers/${offerId}/booking`, 'POST', { kind, begin }));
           }}>{t('unisport.manage_registration')}</Button>}
-          {operation.offer.url && <a href={operation.offer.url} target="_blank" rel="noopener noreferrer"
-            className="inline-flex min-h-12 items-center text-sm font-semibold text-teal-800 underline focus-visible:outline-2 focus-visible:outline-teal-500 dark:text-teal-300">{t('unisport.official_offer')}</a>}
         </>}
         {!operation && !busy && <Button onClick={() => { if (receipt) check(); else { setNeedsCheck(false); start(); } }}>{t(receipt ? 'unisport.check_booking' : 'Erneut versuchen')}</Button>}
       </div>

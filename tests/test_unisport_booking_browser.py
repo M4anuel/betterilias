@@ -17,10 +17,12 @@ def field(identifier, kind='textField', **values):
     return dict(id=identifier, kind=kind, title=identifier, required=True, choices=[], when=[], **values)
 
 
-def mock(page, kind='apply'):
+def mock(page, kind='apply', free=False):
     record = dict(intent='i'*43, phase='ready', kind=kind, offer=offer(), begin=offer()['begin'],
         expires_at=time.time()+600, fields=[], confirmation='', provider_status='')
     control = {'record': record, 'calls': [], 'deferred': None, 'hold': False, 'fail': False}
+    if free:
+        record['offer']['infos'] = [{'title': 'Cancellation costs', 'content': 'None'}]
     def handle(route):
         request = route.request; path = urlsplit(request.url).path
         assert request.headers['x-unisport-scope'] == 'a'*64
@@ -32,7 +34,8 @@ def mock(page, kind='apply'):
             assert request.method == 'POST' and body['begin'] == offer()['begin']
         elif request.method == 'POST':
             if body['step'] == 'start':
-                if kind == 'cancel': record.update(phase='confirmation', confirmation='Synthetic cancellation fee: CHF 5.')
+                if free: record.update(phase='confirmed')
+                elif kind == 'cancel': record.update(phase='confirmation', confirmation='Synthetic cancellation fee: CHF 5.')
                 else: record.update(phase='form', fields=[
                     field('Name'),
                     {**field('Size', 'radioType'), 'choices': [{'id':'small','title':'Small'}, {'id':'large','title':'Large'}]},
@@ -48,6 +51,24 @@ def mock(page, kind='apply'):
         route.fulfill(content_type='application/json', body=json.dumps(record))
     page.route('**/api/unisport/**', handle)
     return control
+
+
+def test_free_cancellation_arms_before_dispatch(workflow_page):
+    from playwright.sync_api import expect
+
+    page = workflow_page
+    tr = language(page, 'en', 'light')
+    control = mock(page, 'cancel', free=True)
+    mount(page, 'cancel')
+    page.get_by_role('button', name=tr['unisport.cancel_registration'], exact=True).click()
+    confirm = page.get_by_role('button', name=tr['unisport.confirm_cancellation'], exact=True)
+    expect(confirm).to_be_disabled()
+    assert len(control['calls']) == 1
+    assert page.get_by_role('dialog').count() == 0
+    confirm.click()
+    expect(page.get_by_role('button', name=tr['unisport.cancel_registration'], exact=True)).to_be_enabled()
+    assert [call[2].get('step') for call in control['calls']] == [None, 'start']
+    assert page.get_by_role('dialog').count() == 0
 
 
 def mount(page, kind='auto'):
@@ -122,6 +143,11 @@ def test_native_form_drafts_conditions_pending_and_read_only_recheck(workflow_pa
 def test_cancellation_requires_the_provider_confirmation_and_resume_never_posts(workflow_page,width,height,code,scheme):
     page=workflow_page;page.set_viewport_size({'width':width,'height':height});tr=language(page,code,scheme);control=mock(page,'cancel');mount(page,'cancel')
     page.get_by_role('button',name=tr['unisport.cancel_registration'],exact=True).click()
+    modal = page.get_by_role('dialog', name=f"{tr['unisport.cancel_registration']} – Volleyball")
+    modal.get_by_role('link', name='Ball sports').wait_for()
+    assert modal.locator('footer').get_by_role('link', name=tr['unisport.official_offer']).is_visible()
+    assert modal.get_by_text('18:00–19:30', exact=False).is_visible()
+    assert modal.get_by_text('University Sports Hall', exact=True).is_visible()
     page.get_by_role('button',name=tr['unisport.confirm_cancellation'],exact=True).click()
     page.get_by_text('Synthetic cancellation fee: CHF 5.',exact=True).wait_for()
     shot(page,f'cancellation-{width}-{height}-{code}-{scheme}')

@@ -98,7 +98,7 @@ export function RegistrationAction({ offer, actions, cardAction = false, loginHi
     const quick = kind === 'apply' && offer.offer_type === 'training' && offer.requires_confirmation === false;
     return <UnisportBooking key={JSON.stringify([account.scope, account.affiliation, offer.id, offer.begin, registered])}
       credential={account.credential} scope={account.scope} affiliation={account.affiliation}
-      offerId={offer.id} begin={offer.begin} kind={kind} quick={quick} cardAction={cardAction}
+      offer={offer} offerId={offer.id} begin={offer.begin} kind={kind} quick={quick} cardAction={cardAction}
       onBookingClosed={actions.onBookingClosed} />;
   }
   if (bookingAllowed && (!account.scope || !account.affiliation)) {
