@@ -18,6 +18,7 @@ type Operation = {
   intent: string; phase: 'ready' | 'form' | 'confirmation' | 'dispatched' | 'uncertain' | 'confirmed' | 'rejected' | 'unsupported' | 'expired';
   kind: 'apply' | 'cancel'; offer: UnisportOffer; begin: string; fields: Field[];
   confirmation: string; provider_status: string; reason?: string; expires_at: number;
+  cancellation_still_registered?: boolean;
 };
 type Props = {
   credential: string; scope: string; affiliation: string; offerId: number; begin: string;
@@ -125,7 +126,11 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
       });
       return;
     }
-    if (operation) { setOpen(true); return; }
+    if (operation) {
+      if (operation.kind === 'cancel' && ['confirmed', 'dispatched', 'uncertain'].includes(operation.phase)) check();
+      else setOpen(true);
+      return;
+    }
     if (receipt) { check(); return; }
     void run(async () => {
       const prepared = await request(`/offers/${offerId}/booking`, 'POST', { kind, begin });
@@ -256,7 +261,8 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
           {phase === 'confirmation' && <FeedbackBanner tone="warning" message={operation.confirmation} />}
           {phase === 'confirmed' && <FeedbackBanner tone="success" message={t(operation.kind === 'apply' ? 'unisport.registration_confirmed' : 'unisport.cancellation_confirmed')} />}
           {operation.provider_status && <p role="status" className="whitespace-pre-wrap text-sm font-semibold">{operation.provider_status}</p>}
-          {phase === 'rejected' && <FeedbackBanner tone="error" message={operation.reason || t('unisport.booking_rejected')} />}
+          {phase === 'rejected' && <FeedbackBanner tone="error" message={operation.cancellation_still_registered
+            ? t('unisport.cancellation_still_registered') : operation.reason || t('unisport.booking_rejected')} />}
           {phase === 'unsupported' && <FeedbackBanner tone="warning" message={t('unisport.unsupported_form')} />}
           {phase === 'expired' && <FeedbackBanner tone="warning" message={t('unisport.intent_expired')} />}
           {(phase === 'uncertain' || phase === 'dispatched' || needsCheck) && <FeedbackBanner tone="warning" message={t('unisport.booking_uncertain')} />}
@@ -282,7 +288,7 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
           {['rejected', 'expired'].includes(operation.phase) && <Button loading={busy} onClick={() => {
             setAnswers({}); setFilenames({}); setAccepted(false);
             void run(() => request(`/offers/${offerId}/booking`, 'POST', { kind, begin }));
-          }}>{t('unisport.manage_registration')}</Button>}
+          }}>{t(operation.kind === 'cancel' ? 'unisport.retry_cancellation' : 'unisport.manage_registration')}</Button>}
         </>}
         {!operation && !busy && <Button onClick={() => { if (receipt) check(); else { setNeedsCheck(false); start(); } }}>{t(receipt ? 'unisport.check_booking' : 'Erneut versuchen')}</Button>}
       </div>

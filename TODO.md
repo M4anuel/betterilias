@@ -18,6 +18,8 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
 
 ## Unisport integration (in progress)
 
+- [x] Allow a new cancellation after a fresh check finds the same booking still active (1.14.12).
+
 - [x] Remove the redundant management action from confirmed booking dialogs (1.14.11).
 
 - [x] Verify cancellations for the original occurrence when the provider advances the offer date (1.14.10).

@@ -2417,6 +2417,8 @@
   "unisport.register_now": "Register now",
   "unisport.submit_registration": "Submit registration details",
   "unisport.registration_title": "Registration",
+  "unisport.cancellation_still_registered": "UniSport still shows this booking as active. You can try cancelling it again.",
+  "unisport.retry_cancellation": "Retry cancellation",
   "unisport.confirm_cancellation": "Confirm cancellation",
   "unisport.registration_confirmed": "Your registration was verified in your account. Check the provider status below; a waiting list is not a confirmed place.",
   "unisport.cancellation_confirmed": "Your cancellation was verified in your account.",

@@ -1,7 +1,7 @@
 """Explicit native UniApp writes with durable, account/occurrence-owned receipts.
 
-No provider POST is retried. A dispatched receipt survives crashes/timeouts;
-rechecking it only reads complete private lists. Public caches never authorize
+No provider POST is automatically retried. A dispatched receipt survives crashes/timeouts;
+rechecking it only reads provider data. Public caches never authorize
 a mutation. Coordination requires the same local volume as UniSport login.
 """
 import base64
@@ -23,6 +23,7 @@ from backend.services.unisport_client import UnisportAccount, UnisportClient, Un
 logger = logging.getLogger(__name__)
 
 TTL = 600
+CANCEL_RETRY_DELAY = 30
 MAX_FILE = 1_000_000
 MAX_ANSWERS = 1_500_000
 KINDS = {'textField', 'textArea', 'checkBox', 'radioType', 'dropDown', 'dateType', 'fileType'}
@@ -275,6 +276,11 @@ async def prepare(owner, state, data, offer_id, begin, kind, locale):
             if prior['phase'] in ('dispatched', 'uncertain') and verified(prior['kind'], raw, registered):
                 prior['phase'] = 'confirmed'
                 put(previous[0], previous[1], previous[2], context, prior)
+            if kind == prior['kind'] == 'cancel' and cancellation_retry_due(prior):
+                async with UnisportClient(account) as client:
+                    await reconcile(client, prior, allow_cancel_retry=True)
+                check_connection(owner, state, account)
+                put(previous[0], previous[1], previous[2], context, prior)
             if prior['phase'] not in ('confirmed', 'rejected', 'expired') or prior['kind'] == kind and prior['phase'] == 'confirmed':
                 if previous[1:3] == (owner, state):
                     return view(previous[0], prior)
@@ -290,7 +296,16 @@ def verified(kind, raw, present):
     return (present and raw.get('status') in (8, 9, 10)) if kind == 'apply' else (not present and raw.get('status') in (1, 2, 3, 4, 6, 7))
 
 
-async def reconcile(client, value):
+def cancellation_retry_due(value):
+    return value['kind'] == 'cancel' and (
+        value['phase'] == 'confirmed' or (
+            value['phase'] in ('dispatched', 'uncertain')
+            and time.time() >= value.get('dispatched_at', value['expires_at']) + CANCEL_RETRY_DELAY
+        )
+    )
+
+
+async def reconcile(client, value, *, allow_cancel_retry=False):
     # Neither absence nor HTTP 200 alone establishes a successful registration.
     try:
         offer_id = value['offer']['id']
@@ -307,6 +322,13 @@ async def reconcile(client, value):
         same = raw.get('id') == offer_id and timestamp(occurrence(raw)) == timestamp(value['begin'])
         if same:
             value['provider_status'] = clean(raw.get('registration'))
+        if (same and present and raw.get('status') == 8 and not raw.get('outage')
+                and allow_cancel_retry and cancellation_retry_due(value)
+                and any(row.get('status') == 8 for row in rows)):
+            # A fresh exact application and offer both still allow cancellation.
+            # Close this receipt so only a new explicit confirmation can write.
+            value.update(phase='rejected', cancellation_still_registered=True)
+            return
         if same and verified(value['kind'], raw, present):
             value['phase'] = 'confirmed'
     except (UnisportReadError, OutboundUnavailable, BookingError):
@@ -327,7 +349,10 @@ async def operate(owner, state, data, intent, step=None, supplied=None):
         async with UnisportClient(account) as client:
             if value['phase'] in ('dispatched', 'uncertain'):
                 value['phase'] = 'uncertain'
-                await reconcile(client, value)
+                await reconcile(client, value, allow_cancel_retry=step is None)
+            elif step is None and value['phase'] == 'confirmed' and value['kind'] == 'cancel':
+                await reconcile(client, value, allow_cancel_retry=True)
+                invalidate = bool(value.get('cancellation_still_registered'))
             elif step is not None and value['phase'] in ('ready', 'form', 'confirmation'):
                 expected = {'ready': 'start', 'form': 'answers', 'confirmation': 'confirm'}[value['phase']]
                 quick = step == 'quick' and expected == 'start' and value['kind'] == 'apply'
@@ -385,6 +410,7 @@ async def operate(owner, state, data, intent, step=None, supplied=None):
                 # Durable dispatch BEFORE any possible provider write, including
                 # budget wait, timeout, malformed responses and worker shutdown.
                 value['phase'] = 'dispatched'
+                value['dispatched_at'] = time.time()
                 invalidate = True
                 for key in ('infos', 'important', 'special', 'outage'):
                     value['offer'].pop(key, None)

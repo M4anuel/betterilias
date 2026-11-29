@@ -2417,6 +2417,8 @@
   "unisport.register_now": "Jetzt anmelden",
   "unisport.submit_registration": "Anmeldeangaben senden",
   "unisport.registration_title": "Anmeldung",
+  "unisport.cancellation_still_registered": "UniSport zeigt diese Buchung weiterhin als aktiv an. Du kannst erneut versuchen, dich abzumelden.",
+  "unisport.retry_cancellation": "Abmeldung erneut versuchen",
   "unisport.confirm_cancellation": "Abmeldung bestätigen",
   "unisport.registration_confirmed": "Deine Anmeldung wurde in deinem Konto geprüft. Beachte den Status unten; eine Warteliste ist kein bestätigter Platz.",
   "unisport.cancellation_confirmed": "Deine Abmeldung wurde in deinem Konto geprüft.",
