@@ -416,6 +416,7 @@ async def operate(owner, state, data, intent, step=None, supplied=None):
                     value['offer'].pop(key, None)
                 put(intent, owner, state, context, value)
                 mutation_rejection = None
+                mutation_status_reason = ''
                 try:
                     async with private_lists.mutation(account):
                         result = await client.mutate(operation, identifier, value['locale'], answers=answers,
@@ -462,12 +463,17 @@ async def operate(owner, state, data, intent, step=None, supplied=None):
                     logger.warning('unisport_mutation_error operation=%s offer_id=%s code=%s status=%s',
                         operation, identifier, getattr(exc, 'code', type(exc).__name__), getattr(exc, 'status_code', None))
                     value['phase'] = 'uncertain'
-                    if isinstance(exc, UnisportReadError) and exc.status_code in (400, 404, 409, 422):
-                        mutation_rejection = clean(exc.reason) or f'HTTP {exc.status_code}'
+                    if isinstance(exc, UnisportReadError) and exc.status_code is not None:
+                        mutation_status_reason = clean(exc.reason) or f'HTTP {exc.status_code}'
+                        if exc.status_code in (400, 404, 409, 422):
+                            mutation_rejection = mutation_status_reason
                 if value['phase'] == 'uncertain':
                     await reconcile(client, value)
-                    if value['phase'] == 'uncertain' and mutation_rejection:
-                        value.update(phase='rejected', reason=mutation_rejection)
+                    if value['phase'] == 'uncertain':
+                        if mutation_rejection:
+                            value.update(phase='rejected', reason=mutation_rejection)
+                        elif mutation_status_reason:
+                            value['reason'] = mutation_status_reason
             put(intent, owner, state, context, value)
         if invalidate:
             await private_lists.invalidate(account)
