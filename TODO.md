@@ -18,6 +18,8 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
 
 ## Unisport integration (in progress)
 
+- [x] Put booking confirmation and the official UniSport link in one dialog footer row (1.14.9).
+
 - [x] Confirm explicitly fee-free cancellations inline and show offer logistics and the official link in booking dialogs (1.14.8).
 
 - [x] Keep the registration dialog bell fixed as the reminder label changes (1.14.7).

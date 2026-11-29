@@ -216,11 +216,15 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
     </Button>
     {open && <DialogShell ref={dialog} title={displayed?.title ? `${title} – ${displayed.title}` : title}
       headerMeta={sport && <a href={`?${sportParams}`} className="inline-flex min-h-11 items-center text-sm font-semibold text-teal-800 underline dark:text-teal-300">{sport}</a>}
-      footer={officialUrl && <div className="flex justify-end">
-        <a href={officialUrl} target="_blank" rel="noopener noreferrer"
-          className="inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-semibold text-teal-800 underline focus-visible:outline-2 focus-visible:outline-teal-500 dark:text-teal-300">
-          {t('unisport.official_offer')}<ExternalLink size={15} aria-hidden="true" />
-        </a>
+      footer={(canSubmit || officialUrl) && <div className={`grid items-center gap-2 ${canSubmit && officialUrl ? 'grid-cols-2' : ''}`}>
+        {canSubmit && <Button type="submit" form={prefix + '-booking-form'} loading={busy}
+          variant={operation.kind === 'cancel' ? 'danger' : 'primary'} className="min-h-12 justify-self-start !px-2 sm:!px-3">
+          {t(phase === 'form' ? 'unisport.submit_registration' : operation.kind === 'cancel' ? 'unisport.confirm_cancellation' : 'unisport.register_now')}
+        </Button>}
+        {officialUrl && <a href={officialUrl} target="_blank" rel="noopener noreferrer"
+          className="inline-flex min-h-11 items-center justify-self-end gap-1.5 rounded-lg text-right text-sm font-semibold text-teal-800 underline focus-visible:outline-2 focus-visible:outline-teal-500 dark:text-teal-300">
+          <span>{t('unisport.official_offer')}</span><ExternalLink size={15} className="shrink-0" aria-hidden="true" />
+        </a>}
       </div>}
       closeDisabled={busy} onRequestClose={() => {
         setOpen(false);
@@ -250,7 +254,7 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
           {phase === 'unsupported' && <FeedbackBanner tone="warning" message={t('unisport.unsupported_form')} />}
           {phase === 'expired' && <FeedbackBanner tone="warning" message={t('unisport.intent_expired')} />}
           {(phase === 'uncertain' || phase === 'dispatched' || needsCheck) && <FeedbackBanner tone="warning" message={t('unisport.booking_uncertain')} />}
-          {canSubmit && <form action={`/api/unisport/bookings/${operation.intent}`} method="post" aria-labelledby={prefix + '-form-title'}
+          {canSubmit && <form id={prefix + '-booking-form'} action={`/api/unisport/bookings/${operation.intent}`} method="post" aria-labelledby={prefix + '-form-title'}
             className="space-y-4" onSubmit={event => {
               event.preventDefault();
               void run(() => request(`/bookings/${operation.intent}`, 'POST', {
@@ -266,9 +270,6 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
                 <input type="checkbox" name="accept" required checked={accepted} onChange={event => setAccepted(event.target.checked)} className="h-5 w-5 shrink-0 accent-teal-700" />
                 <span>{t('unisport.accept_terms')}</span>
               </label>}
-              <Button type="submit" loading={busy} variant={operation.kind === 'cancel' ? 'danger' : 'primary'} className="min-h-12 w-full sm:w-auto">
-                {t(phase === 'form' ? 'unisport.submit_registration' : operation.kind === 'cancel' ? 'unisport.confirm_cancellation' : 'unisport.register_now')}
-              </Button>
             </fieldset>
           </form>}
           {['uncertain', 'dispatched'].includes(operation.phase) || needsCheck ? <Button loading={busy} onClick={check}>{t('unisport.check_booking')}</Button> : null}

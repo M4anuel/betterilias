@@ -145,7 +145,14 @@ def test_cancellation_requires_the_provider_confirmation_and_resume_never_posts(
     page.get_by_role('button',name=tr['unisport.cancel_registration'],exact=True).click()
     modal = page.get_by_role('dialog', name=f"{tr['unisport.cancel_registration']} – Volleyball")
     modal.get_by_role('link', name='Ball sports').wait_for()
-    assert modal.locator('footer').get_by_role('link', name=tr['unisport.official_offer']).is_visible()
+    footer = modal.locator('footer')
+    official = footer.get_by_role('link', name=tr['unisport.official_offer'])
+    confirm = footer.get_by_role('button', name=tr['unisport.confirm_cancellation'])
+    assert official.is_visible() and confirm.is_visible()
+    official_box, confirm_box = official.bounding_box(), confirm.bounding_box()
+    assert confirm_box['x'] + confirm_box['width'] <= official_box['x']
+    assert abs(confirm_box['y'] + confirm_box['height'] / 2 -
+               official_box['y'] - official_box['height'] / 2) < 1
     assert modal.get_by_text('18:00–19:30', exact=False).is_visible()
     assert modal.get_by_text('University Sports Hall', exact=True).is_visible()
     page.get_by_role('button',name=tr['unisport.confirm_cancellation'],exact=True).click()
