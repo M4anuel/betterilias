@@ -1,7 +1,6 @@
 """Pinned UniApp transport with explicit public reads and account-owned writes."""
 import hashlib
 import json
-import logging
 from dataclasses import dataclass
 
 import httpx
@@ -11,7 +10,6 @@ from backend.outbound_budget import OutboundBudget
 from backend.outbound_network import EgressTransport
 from backend.outbound_targets import TargetPolicy
 
-logger = logging.getLogger(__name__)
 ORIGIN = 'https://api.uniapp-backend.unibe.ch'
 BASE = ORIGIN + '/api/v3'
 MAX_BYTES = 2_000_000
@@ -90,10 +88,8 @@ class UnisportClient:
             async with self.client.stream(method, BASE + path, params={**(params or {}), 'locale': locale},
                     headers=headers, **({'json': body} if body is not None else {})) as response:
                 if response.status_code in (401, 403):
-                    logger.warning('unisport_http_error method=%s path=%s status=%s', method, path, response.status_code)
                     raise UnisportReadError('connection_required', status_code=response.status_code)
                 if response.status_code not in ((200, 201) if method == 'POST' else (200,)):
-                    logger.warning('unisport_http_error method=%s path=%s status=%s', method, path, response.status_code)
                     reason = ''
                     if method == 'POST' and response.status_code in (400, 404, 409, 422):
                         raw_err = bytearray()

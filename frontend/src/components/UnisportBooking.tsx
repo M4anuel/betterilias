@@ -3,7 +3,7 @@ import { Clock, ExternalLink, MapPin } from 'lucide-react';
 import { t, useLanguage } from '../lib/i18n';
 import { unisportFetch } from '../lib/unisport';
 import { clearPrivate } from '../lib/unisportCache';
-import { instant, sportClock, type UnisportOffer } from '../lib/unisportOffers';
+import { cardOfferType, instant, sportClock, type UnisportOffer } from '../lib/unisportOffers';
 import { useNavigationGuard } from '../lib/navigationGuard';
 import { Button } from './ui/Button';
 import { DialogShell } from './ui/DialogShell';
@@ -35,12 +35,31 @@ const profileFields: Record<string, string> = {
   'phone number': 'tel', telefonnummer: 'tel', mobilnummer: 'tel',
 };
 
+const feeTitles = new Set(['cancellation costs', 'cancellation fee', 'cancellation fees',
+  'annullationskosten', 'stornokosten', 'stornogebühr', 'abmeldekosten', 'abmeldegebühr']);
+const noFeePattern = /^(?:none|no fees?|keine|keine gebühren)[.!]?$/i;
+
+function cancellationFees(offer: UnisportOffer) {
+  return offer.infos?.filter(info => feeTitles.has(info.title.trim().toLowerCase())) ?? [];
+}
+
 function hasOnlyFreeCancellationTerms(offer: UnisportOffer) {
-  const feeTitles = new Set(['cancellation costs', 'cancellation fee', 'cancellation fees',
-    'annullationskosten', 'stornokosten', 'stornogebühr', 'abmeldekosten', 'abmeldegebühr']);
-  const fees = offer.infos?.filter(info => feeTitles.has(info.title.trim().toLowerCase())) ?? [];
+  const fees = cancellationFees(offer);
   return !offer.important && !offer.special && !offer.outage && fees.length === 1 &&
-    /^(?:none|no fees?|keine|keine gebühren)[.!]?$/i.test(fees[0].content.trim());
+    noFeePattern.test(fees[0].content.trim());
+}
+
+function isInlineDailyCancel(offer: UnisportOffer) {
+  if (cardOfferType(offer) !== 'daily' || offer.outage) return false;
+  const fees = cancellationFees(offer);
+  const costTitles = new Set(['costs', 'cost', 'kosten']);
+  const hasFreeCost = offer.infos?.some(info =>
+    costTitles.has(info.title.trim().toLowerCase()) && noFeePattern.test(info.content.trim())) ?? false;
+  return (fees.length > 0 || hasFreeCost) && fees.every(info => noFeePattern.test(info.content.trim()));
+}
+
+function isGenericCancelConfirmation(text: string) {
+  return /^(?:willst du dich wirklich abmelden|möchtest du dich wirklich abmelden|do you really want to (?:cancel|unregister)|are you sure you want to (?:cancel|unregister))\??[.!]?$/i.test(text.trim());
 }
 
 /** One mounted instance owns its form draft and exact account/occurrence receipt. */
@@ -119,7 +138,15 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
     if (pending.current || inlineCancel === 'waiting') return;
     if (inlineCancel === 'armed' && operation) {
       setInlineCancel(null);
-      void run(() => request(`/bookings/${operation.intent}`, 'POST', { step: 'start' }), false, next => {
+      void run(async () => {
+        const started = await request(`/bookings/${operation.intent}`, 'POST', { step: 'start' });
+        if (!alive.current || started.phase !== 'confirmation' ||
+            !isInlineDailyCancel(started.offer) || !isGenericCancelConfirmation(started.confirmation)) {
+          return started;
+        }
+        receive(started);
+        return request(`/bookings/${started.intent}`, 'POST', { step: 'confirm' });
+      }, false, next => {
         if (next.phase !== 'confirmed') return false;
         onBookingClosed?.();
         return true;
@@ -141,7 +168,7 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
       return request(`/bookings/${prepared.intent}`, 'POST', { step: 'quick' });
     }, !quick && kind !== 'cancel', prepared => {
       if (kind !== 'cancel' || prepared.kind !== 'cancel' || prepared.phase !== 'ready' ||
-          !hasOnlyFreeCancellationTerms(prepared.offer)) return false;
+          !(hasOnlyFreeCancellationTerms(prepared.offer) || isInlineDailyCancel(prepared.offer))) return false;
       setInlineCancel('waiting');
       return true;
     });

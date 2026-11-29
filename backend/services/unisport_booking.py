@@ -7,7 +7,6 @@ a mutation. Coordination requires the same local volume as UniSport login.
 import base64
 from datetime import date, datetime, timezone
 import json
-import logging
 import secrets
 import time
 
@@ -19,8 +18,6 @@ from backend.services import unisport_auth as auth
 from backend.services import unisport_applications as private_lists
 from backend.services.unisport_catalogue import plain_html, present_offer
 from backend.services.unisport_client import UnisportAccount, UnisportClient, UnisportReadError
-
-logger = logging.getLogger(__name__)
 
 TTL = 600
 CANCEL_RETRY_DELAY = 30
@@ -438,9 +435,6 @@ async def operate(owner, state, data, intent, step=None, supplied=None):
                                     value['cancelled_offer_readback'] = timestamp(occurrence(returned)) == timestamp(value['begin'])
                                 except BookingError:
                                     pass
-                            if not value.get('cancelled_offer_readback'):
-                                logger.warning('unisport_mutation_uncertain operation=%s offer_id=%s keys=%s',
-                                    operation, identifier, sorted(result.keys())[:10])
                     elif (step == 'start' or quick) and result.get('formComponents'):
                         value.update(phase='form', fields=schema(result['formComponents']))
                     else:
@@ -460,8 +454,6 @@ async def operate(owner, state, data, intent, step=None, supplied=None):
                         raise
                     value.update(phase='unsupported', reason='')
                 except (UnisportReadError, OutboundUnavailable) as exc:
-                    logger.warning('unisport_mutation_error operation=%s offer_id=%s code=%s status=%s',
-                        operation, identifier, getattr(exc, 'code', type(exc).__name__), getattr(exc, 'status_code', None))
                     value['phase'] = 'uncertain'
                     if isinstance(exc, UnisportReadError) and exc.status_code is not None:
                         mutation_status_reason = clean(exc.reason) or f'HTTP {exc.status_code}'

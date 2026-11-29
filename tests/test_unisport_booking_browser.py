@@ -315,3 +315,49 @@ def test_reregistering_clears_stale_cancellation_receipt(workflow_page):
         ('POST', '/api/unisport/offers/1/booking'),
         ('POST', f'/api/unisport/bookings/{"c2".ljust(43, "0")}'),
     ]
+
+
+def test_daily_offer_cancels_inline_even_with_generic_confirmation(workflow_page):
+    from playwright.sync_api import expect
+
+    page = workflow_page
+    tr = language(page, 'de', 'light')
+    daily_offer = {
+        **offer(),
+        'id': 28136,
+        'title': 'Tennis Freies Spiel',
+        'sport': 'Tennis',
+        'offer_type': 'dated',
+        'important': 'Die Buchung betrifft nur ein einzelnes Datum.',
+        'infos': [{'title': 'Kosten', 'content': 'Keine'}],
+    }
+    calls = []
+    record = dict(intent='d'.ljust(43, '0'), phase='ready', kind='cancel', offer=daily_offer,
+                  begin=daily_offer['begin'], fields=[], confirmation='', provider_status='', expires_at=time.time() + 600)
+
+    def handle(route):
+        path = urlsplit(route.request.url).path
+        body = route.request.post_data_json
+        calls.append((route.request.method, path, body))
+        if route.request.method == 'POST' and '/bookings/' in path:
+            if body.get('step') == 'start':
+                record.update(phase='confirmation', confirmation='Willst du dich wirklich abmelden?')
+            elif body.get('step') == 'confirm':
+                record.update(phase='confirmed', provider_status='Anmelden am Vortag ab 11:00 Uhr')
+        route.fulfill(content_type='application/json', body=json.dumps(record))
+
+    page.route('**/api/unisport/**', handle)
+    page.evaluate('''async begin => {
+      const {UnisportBooking} = await import('/src/components/UnisportBooking.tsx');
+      mountAudit(UnisportBooking, {credential:'x'.repeat(43), scope:'a'.repeat(64), affiliation:'student',
+        offerId:28136, begin, kind:'cancel', offer:{id:28136, title:'Tennis Freies Spiel', sport:'Tennis', offer_type:'dated', begin}});
+    }''', daily_offer['begin'])
+    page.get_by_role('button', name=tr['unisport.cancel_registration'], exact=True).click()
+    confirm = page.get_by_role('button', name=tr['unisport.confirm_cancellation'], exact=True)
+    expect(confirm).to_be_disabled()
+    expect(page.get_by_role('dialog')).to_have_count(0)
+    expect(confirm).to_be_enabled(timeout=2000)
+    confirm.click()
+    expect(page.get_by_role('button', name=tr['unisport.cancel_registration'], exact=True)).to_be_enabled(timeout=2000)
+    expect(page.get_by_role('dialog')).to_have_count(0)
+    assert [c[2].get('step') for c in calls[1:]] == ['start', 'confirm']
