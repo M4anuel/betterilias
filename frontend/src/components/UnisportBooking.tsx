@@ -57,8 +57,9 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
   const [inlineCancel, setInlineCancel] = useState<'waiting' | 'armed' | null>(null);
   const pending = useRef(false), alive = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
-  const key = 'betterilias_unisport_booking:' + JSON.stringify(kind === 'cancel'
-    ? [scope, affiliation, offerId, begin, kind] : [scope, affiliation, offerId, begin]);
+  const applyKey = 'betterilias_unisport_booking:' + JSON.stringify([scope, affiliation, offerId, begin]);
+  const cancelKey = 'betterilias_unisport_booking:' + JSON.stringify([scope, affiliation, offerId, begin, 'cancel']);
+  const key = kind === 'cancel' ? cancelKey : applyKey;
   const [receipt, setReceipt] = useState(() => {
     try { return sessionStorage.getItem(key); } catch { return null; }
   });
@@ -79,7 +80,12 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
 
   function receive(next: Operation) {
     setOperation(next); setReceipt(next.intent); setNeedsCheck(false);
-    try { sessionStorage.setItem(key, next.intent); } catch { /* The server receipt still prevents replay. */ }
+    try {
+      sessionStorage.setItem(key, next.intent);
+      if (next.phase === 'confirmed') {
+        sessionStorage.removeItem(next.kind === 'cancel' ? applyKey : cancelKey);
+      }
+    } catch { /* The server receipt still prevents replay. */ }
     if (next.phase !== 'ready') {
       clearPrivate();
       window.dispatchEvent(new CustomEvent('unisport-booking-changed', { detail: { scope, affiliation } }));

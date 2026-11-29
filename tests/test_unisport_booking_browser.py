@@ -233,3 +233,61 @@ def test_quick_registration_uses_one_click_and_confirms_readback(workflow_page):
     page.get_by_role('button', name=tr['unisport.register_now'], exact=True).click()
     page.get_by_text(tr['unisport.registration_confirmed'], exact=True).wait_for()
     assert calls == [{'kind': 'apply', 'begin': selected['begin']}, {'step': 'quick'}]
+
+
+def test_reregistering_clears_stale_cancellation_receipt(workflow_page):
+    from playwright.sync_api import expect
+
+    page = workflow_page
+    tr = language(page, 'en', 'light')
+    selected = offer()
+    selected['infos'] = [{'title': 'Cancellation costs', 'content': 'None'}]
+    calls = []
+    intents = ['c1'.ljust(43, '0'), 'a1'.ljust(43, '0'), 'c2'.ljust(43, '0')]
+    current = {}
+
+    def handle(route):
+        path = urlsplit(route.request.url).path
+        calls.append((route.request.method, path, route.request.post_data_json))
+        if route.request.method == 'POST' and path == '/api/unisport/offers/1/booking':
+            kind = route.request.post_data_json['kind']
+            current['data'] = dict(intent=intents.pop(0), phase='ready', kind=kind, offer=selected,
+                                   begin=selected['begin'], fields=[], confirmation='', provider_status='', expires_at=time.time() + 600)
+        elif route.request.method == 'POST' and '/bookings/' in path:
+            current['data'].update(phase='confirmed', provider_status='Registered' if current['data']['kind'] == 'apply' else 'Open')
+        route.fulfill(content_type='application/json', body=json.dumps(current['data']))
+
+    page.route('**/api/unisport/**', handle)
+    mount(page, 'cancel')
+    page.get_by_role('button', name=tr['unisport.cancel_registration'], exact=True).click()
+    confirm = page.get_by_role('button', name=tr['unisport.confirm_cancellation'], exact=True)
+    expect(confirm).to_be_enabled(timeout=2000)
+    confirm.click()
+    expect(page.get_by_role('dialog')).to_have_count(0)
+
+    page.evaluate('auditRoot.render(null)'); page.wait_for_timeout(50)
+    page.evaluate('''async begin => {
+      const {UnisportBooking} = await import('/src/components/UnisportBooking.tsx');
+      mountAudit(UnisportBooking, {credential:'x'.repeat(43), scope:'a'.repeat(64), affiliation:'student',
+        offerId:1, begin, kind:'apply', quick:true});
+    }''', selected['begin'])
+    page.get_by_role('button', name=tr['unisport.register_now'], exact=True).click()
+    page.get_by_text(tr['unisport.registration_confirmed'], exact=True).wait_for()
+    page.get_by_role('button', name=tr['Schliessen'], exact=True).click()
+
+    page.evaluate('auditRoot.render(null)'); page.wait_for_timeout(50)
+    mount(page, 'cancel')
+    page.get_by_role('button', name=tr['unisport.cancel_registration'], exact=True).click()
+    confirm2 = page.get_by_role('button', name=tr['unisport.confirm_cancellation'], exact=True)
+    expect(confirm2).to_be_enabled(timeout=2000)
+    confirm2.click()
+    expect(page.get_by_role('dialog')).to_have_count(0)
+
+    assert [c[:2] for c in calls] == [
+        ('POST', '/api/unisport/offers/1/booking'),
+        ('POST', f'/api/unisport/bookings/{"c1".ljust(43, "0")}'),
+        ('POST', '/api/unisport/offers/1/booking'),
+        ('POST', f'/api/unisport/bookings/{"a1".ljust(43, "0")}'),
+        ('POST', '/api/unisport/offers/1/booking'),
+        ('POST', f'/api/unisport/bookings/{"c2".ljust(43, "0")}'),
+    ]
