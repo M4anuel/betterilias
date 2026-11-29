@@ -519,9 +519,11 @@ be restarted from another connection; use the official account UI to resolve the
 Completion requires complete private membership readback and matching private
 offer state for the same occurrence. Registration preserves the provider's
 status text; waiting-list membership must not be labelled a confirmed place.
-Cancellation requires disappearance of the owned occurrence and an appropriate
-updated offer state. Offers that advance to another occurrence during verification
-stay uncertain rather than claiming success for the wrong date.
+Cancellation requires the complete private list to show no active booking for
+the original occurrence. Since 1.14.10, an explicit cancelled application row or
+the cancellation response's cancelled offer can confirm that occurrence even if
+the next date has advanced. Both signals must match the original offer and date.
+Without exact cancellation evidence, a move to another date stays uncertain.
 
 Only an opaque receipt ID is retained in account/affiliation/occurrence-scoped
 tab storage. It conveys no authentication authority without the separate browser

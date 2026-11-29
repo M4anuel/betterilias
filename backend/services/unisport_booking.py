@@ -189,8 +189,9 @@ def timestamp(value):
         raise BookingError('offer_changed') from None
 
 
-def membership(rows, offer_id, begin):
+def matching_applications(rows, offer_id, begin):
     matches = []
+    expected = timestamp(begin)
     for row in rows:
         if type(row.get('id')) is not int:
             raise UnisportReadError('incomplete_applications')
@@ -199,9 +200,13 @@ def membership(rows, offer_id, begin):
         start = row.get('begin') or occurrence(row)
         if not start:
             raise UnisportReadError('incomplete_applications')
-        if timestamp(start) == timestamp(begin) and row.get('status') != 4:
+        if timestamp(start) == expected:
             matches.append(row)
-    return bool(matches)
+    return matches
+
+
+def membership(rows, offer_id, begin):
+    return any(row.get('status') != 4 for row in matching_applications(rows, offer_id, begin))
 
 
 async def fresh(client, offer_id, begin, locale):
@@ -285,10 +290,18 @@ def verified(kind, raw, present):
 async def reconcile(client, value):
     # Neither absence nor HTTP 200 alone establishes a successful registration.
     try:
-        rows = await client.applications(value['locale'])
-        present = membership(rows, value['offer']['id'], value['begin'])
-        raw = await client.offer(value['offer']['id'], value['locale'])
-        same = timestamp(occurrence(raw)) == timestamp(value['begin'])
+        offer_id = value['offer']['id']
+        rows = matching_applications(await client.applications(value['locale']), offer_id, value['begin'])
+        present = any(row.get('status') != 4 for row in rows)
+        if value['kind'] == 'cancel' and not present:
+            # An exact cancelled application remains positive evidence even
+            # after the offer's next date has advanced.
+            cancelled = next((row for row in rows if row.get('status') == 4), None)
+            if cancelled is not None or value.get('cancelled_offer_readback') is True:
+                value.update(phase='confirmed', provider_status=clean(cancelled.get('registration')) if cancelled else '')
+                return
+        raw = await client.offer(offer_id, value['locale'])
+        same = raw.get('id') == offer_id and timestamp(occurrence(raw)) == timestamp(value['begin'])
         if same:
             value['provider_status'] = clean(raw.get('registration'))
         if same and verified(value['kind'], raw, present):
@@ -337,6 +350,16 @@ async def operate(owner, state, data, intent, step=None, supplied=None):
                         if any(current_offer[key] != value['offer'][key] for key in ('title', 'infos', 'important', 'special')):
                             raise BookingError('offer_changed')
                 except BookingError:
+                    if step == 'confirm':
+                        # The initial call may already have cancelled the
+                        # occurrence. Check before showing an error or sending
+                        # a second provider write.
+                        await reconcile(client, value)
+                        if value['phase'] == 'confirmed':
+                            put(intent, owner, state, context, value)
+                            await private_lists.invalidate(account)
+                            check_connection(owner, state, account)
+                            return view(intent, value)
                     if value['phase'] == 'ready':
                         # No provider write happened: a new confirmation can
                         # safely fetch current conditions after a status check.
@@ -371,10 +394,14 @@ async def operate(owner, state, data, intent, step=None, supplied=None):
                         confirmation = clean(result.get('confirmationText'))
                         if step == 'start' and confirmation:
                             value.update(phase='confirmation', confirmation=confirmation)
-                        elif not confirmation and isinstance(result.get('offer'), dict):
-                            value['phase'] = 'uncertain'
                         else:
                             value['phase'] = 'uncertain'
+                            returned = result.get('offer')
+                            if not confirmation and isinstance(returned, dict) and returned.get('id') == identifier and returned.get('status') == 4:
+                                try:
+                                    value['cancelled_offer_readback'] = timestamp(occurrence(returned)) == timestamp(value['begin'])
+                                except BookingError:
+                                    pass
                     elif (step == 'start' or quick) and result.get('formComponents'):
                         value.update(phase='form', fields=schema(result['formComponents']))
                     else:

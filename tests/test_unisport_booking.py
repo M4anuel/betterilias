@@ -149,6 +149,48 @@ async def test_cancellation_confirmation_is_separate_explicit_and_verified(nativ
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('evidence,expected', [
+    ('cancelled_row', 'confirmed'),
+    ('cancelled_response', 'confirmed'),
+    ('unrelated_response', 'uncertain'),
+    ('absent_only', 'uncertain'),
+    ('still_registered', 'uncertain'),
+])
+async def test_cancellation_readback_after_offer_advances(native, evidence, expected):
+    control = native[3]
+    registered(control)
+    intent = await prepare(native, 'cancel')
+    next_date = '2031-12-08T18:00:00+01:00'
+
+    def advance():
+        control['raw'].update(status=1, offerNextDate={'begin': next_date})
+        control['rows'] = [{'id': 42, 'begin': next_date, 'status': 8}]
+        if evidence in ('cancelled_row', 'still_registered'):
+            control['rows'].append({'id': 42, 'begin': BEGIN, 'status': 4})
+        if evidence == 'still_registered':
+            control['rows'].append({'id': 42, 'begin': BEGIN, 'status': 8})
+
+    proof = {**RAW, 'status': 4}
+    if evidence == 'unrelated_response':
+        proof['offerNextDate'] = {'begin': next_date}
+    control.update(after=advance, result={'offer': proof} if evidence.endswith('_response') else {})
+    assert (await submit(native, intent['intent']))['phase'] == expected
+    assert (await submit(native, intent['intent'], None))['phase'] == expected
+    assert control['calls'] == [('cancelApplication', 42, None)]
+
+
+@pytest.mark.asyncio
+async def test_confirmation_recovers_cancellation_completed_by_initial_call(native):
+    control = native[3]
+    registered(control)
+    intent = await prepare(native, 'cancel')
+    control.update(result={'confirmationText': 'Confirm cancellation'}, after=lambda: cancelled(control))
+    assert (await submit(native, intent['intent']))['phase'] == 'confirmation'
+    assert (await submit(native, intent['intent'], 'confirm'))['phase'] == 'confirmed'
+    assert control['calls'] == [('cancelApplication', 42, None)]
+
+
+@pytest.mark.asyncio
 async def test_timeout_rechecks_only_and_never_fabricates_success(native):
     control = native[3]; intent = await prepare(native)
     control['timeout'] = True
