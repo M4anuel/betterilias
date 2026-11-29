@@ -77,12 +77,12 @@ def test_affiliation_explicit_save_registrations_disconnect(workflow_page, width
     shot(page,f'affiliation-{width}-{height}-{code}-{scheme}')
     select.focus(); page.keyboard.press('Tab'); page.keyboard.press('Enter')
     page.get_by_role('navigation', name=tr['unisport.title']).get_by_role('button', name=tr['unisport.my_sport'], exact=True).click()
-    page.get_by_role('heading',name='Volleyball',exact=True).wait_for()
+    page.get_by_role('table', name=tr['unisport.applications']).get_by_role('button', name='Volleyball', exact=True).wait_for()
     assert state['affiliation'] == 'student@example.edu'
     shot(page,f'registrations-{width}-{height}-{code}-{scheme}')
     page.get_by_role('button',name=tr['unisport.disconnect'],exact=True).click()
     page.get_by_role('button',name=tr['unisport.connect'],exact=True).wait_for()
-    assert page.get_by_role('heading',name='Volleyball',exact=True).count() == 0
+    assert page.get_by_role('table', name=tr['unisport.applications']).count() == 0
 
 
 def test_login_pending_cancel_failure_and_retry(workflow_page):

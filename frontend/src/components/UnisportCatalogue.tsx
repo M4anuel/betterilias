@@ -309,6 +309,7 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
   }, [offers]);
   const autoSignInEnabled = useUnisportAutoSignIn();
   const [autosignRules, setAutosignRules] = useState<AutosignRule[] | null>(null);
+  const autosignGen = useRef(0);
   useEffect(() => {
     if (!autoSignInEnabled || !credential || !scope || !affiliation) {
       setAutosignRules(null);
@@ -316,8 +317,13 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
     }
     let cancelled = false;
     const load = () => {
+      const gen = autosignGen.current;
       void unisportFetch<{ items: AutosignRule[] }>('/autosign', credential, 'GET', undefined, undefined, scope, affiliation)
-        .then(result => { if (!cancelled && Array.isArray(result.items)) setAutosignRules(result.items); })
+        .then(result => {
+          if (!cancelled && gen === autosignGen.current && Array.isArray(result.items)) {
+            setAutosignRules(result.items);
+          }
+        })
         .catch(() => { /* Keep local state if offline or temporarily unavailable. */ });
     };
     load();
@@ -383,13 +389,22 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
       reminded: preferences.reminders.some(reminder => reminderMatches(reminder, offer)),
       toggleFavourite: () => toggleOffer(offer), toggleReminder: () => toggleReminder(offer), onBookingClosed,
       autoSignIn: autoSignInEnabled && scope && affiliation && hasRegistration && Number.isFinite(instant(offer.begin)) ? {
-        active: activeAuto, weekly: matchedRule ? matchedRule.mode === 'series' : preview.weekly,
+        active: activeAuto, weekly: preview.weekly,
         status: matchedRule?.status,
         toggle: () => {
+          autosignGen.current += 1;
           const nextActive = !activeAuto;
           const mode: 'once' | 'series' = preview.weekly ? 'series' : 'once';
           update(data => ({ ...data, autoSignIn: saveAutoSignIn(offer, data, nextActive) }));
           if (nextActive) {
+            setAutosignRules(prev => {
+              const rest = (prev ?? []).filter(item =>
+                !(item.offer_id === offer.id && (item.mode === 'series' || instant(item.begin) === instant(offer.begin))));
+              return [{
+                id: 'pending', offer_id: offer.id, begin: mode === 'once' ? offer.begin : '',
+                mode, opens_at: null, title: offer.title, status: 'scheduled', last_error: '',
+              }, ...rest];
+            });
             void unisportFetch<{ rule: AutosignRule }>('/autosign', credential, 'POST', {
               offer_id: offer.id, begin: mode === 'once' ? offer.begin : '', mode,
               opens: offer.opens || null, title: offer.title,
@@ -402,6 +417,8 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
               });
             }).catch(() => { /* Keep optimistic local preference on transient error. */ });
           } else {
+            setAutosignRules(prev => (prev ?? []).filter(item =>
+              !(item.offer_id === offer.id && (item.mode === 'series' || instant(item.begin) === instant(offer.begin)))));
             const params = new URLSearchParams({
               offer_id: String(offer.id),
               begin: matchedRule?.mode === 'once' ? matchedRule.begin : offer.begin,
