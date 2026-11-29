@@ -32,6 +32,8 @@ def mock(page, kind='apply', free=False):
         control['calls'].append((request.method, path, body))
         if path.endswith('/booking'):
             assert request.method == 'POST' and body['begin'] == offer()['begin']
+            if record.get('cancellation_still_registered'):
+                record.update(intent='r'*43, phase='ready', cancellation_still_registered=False, provider_status='')
         elif request.method == 'POST':
             if body['step'] == 'start':
                 if free: record.update(phase='confirmed')
@@ -48,9 +50,30 @@ def mock(page, kind='apply', free=False):
             else:
                 if control['hold']: control['deferred'] = route; return
                 record.update(phase='confirmed', provider_status='Registered: waiting list' if kind=='apply' else 'Open')
+        elif control.get('still_registered'):
+            record.update(phase='rejected', cancellation_still_registered=True, provider_status='Registered')
         route.fulfill(content_type='application/json', body=json.dumps(record))
     page.route('**/api/unisport/**', handle)
     return control
+
+
+def test_retry_cancellation_after_status_recheck(workflow_page):
+    page = workflow_page
+    tr = language(page, 'en', 'light')
+    control = mock(page, 'cancel', free=True)
+    mount(page, 'cancel')
+    cancel = page.get_by_role('button', name=tr['unisport.cancel_registration'], exact=True)
+    cancel.click()
+    page.get_by_role('button', name=tr['unisport.confirm_cancellation'], exact=True).click()
+    control['still_registered'] = True
+    cancel.click()
+    dialog = page.get_by_role('dialog')
+    dialog.get_by_text(tr['unisport.cancellation_still_registered'], exact=True).wait_for()
+    assert [call[0] for call in control['calls']] == ['POST', 'POST', 'GET']
+    dialog.get_by_role('button', name=tr['unisport.retry_cancellation']).click()
+    dialog.get_by_role('button', name=tr['unisport.confirm_cancellation']).click()
+    dialog.get_by_text(tr['unisport.cancellation_confirmed'], exact=True).wait_for()
+    assert control['calls'][-1][1].endswith('/' + 'r'*43)
 
 
 def test_free_cancellation_arms_before_dispatch(workflow_page):

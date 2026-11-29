@@ -320,6 +320,50 @@ async def test_confirmed_cancellation_then_registration_can_be_cancelled_again(n
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('confirmed', [True, False])
+@pytest.mark.parametrize('recheck_first', [True, False])
+async def test_active_cancellation_can_be_retried_with_a_new_receipt(native, monkeypatch, confirmed, recheck_first):
+    control = native[3]
+    registered(control)
+    first = await prepare(native, 'cancel')
+    control.update(result={'confirmationText': '', 'offer': RAW}, timeout=not confirmed,
+                   after=(lambda: cancelled(control)) if confirmed else None)
+    result = await submit(native, first['intent'])
+    assert result['phase'] == ('confirmed' if confirmed else 'uncertain')
+    registered(control)
+    if not confirmed:
+        assert (await submit(native, first['intent'], None))['phase'] == 'uncertain'
+        assert (await prepare(native, 'cancel'))['intent'] == first['intent']
+        monkeypatch.setattr(booking, 'CANCEL_RETRY_DELAY', 0)
+    if recheck_first:
+        checked = await submit(native, first['intent'], None)
+        assert checked['phase'] == 'rejected' and checked['cancellation_still_registered']
+    retry = await prepare(native, 'cancel')
+    assert retry['phase'] == 'ready' and retry['intent'] != first['intent']
+    assert (await submit(native, first['intent']))['phase'] == 'rejected'
+    assert len(control['calls']) == 1
+    control.update(timeout=False, after=lambda: cancelled(control))
+    assert (await submit(native, retry['intent']))['phase'] == 'confirmed'
+    assert [call[0] for call in control['calls']] == ['cancelApplication', 'cancelApplication']
+
+
+@pytest.mark.asyncio
+async def test_cancellation_retry_requires_fresh_matching_provider_evidence(native, monkeypatch):
+    control = native[3]
+    registered(control)
+    first = await prepare(native, 'cancel')
+    control.update(timeout=True)
+    assert (await submit(native, first['intent']))['phase'] == 'uncertain'
+    monkeypatch.setattr(booking, 'CANCEL_RETRY_DELAY', 0)
+    control['fail_read'] = True
+    assert (await submit(native, first['intent'], None))['phase'] == 'uncertain'
+    control['fail_read'] = False
+    control['raw']['offerNextDate']['begin'] = '2031-12-08T18:00:00+01:00'
+    assert (await submit(native, first['intent'], None))['phase'] == 'uncertain'
+    assert len(control['calls']) == 1
+
+
+@pytest.mark.asyncio
 async def test_new_login_can_recognize_resolved_prior_write_without_transferring_its_form(native):
     owner, state, data, control = native
     intent = await prepare(native); control['timeout'] = True

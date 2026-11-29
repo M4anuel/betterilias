@@ -138,7 +138,9 @@ backend integration can supply an async update and keep the same interaction.
 9. Cancel through **Manage registration** for an already registered offer, or
    **Cancel registration** in the personal list. Read and confirm any returned
    cancellation conditions. Use **Check request status** after an uncertain
-   result; this never resubmits a provider mutation.
+   result. If fresh provider data still shows the same booking as active and
+   cancellable, **Retry cancellation** prepares a new request for confirmation.
+   An uncertain write has a 30-second grace period before it can be retried.
 10. Use **Participant list** next to an existing registration or after a verified
     signup. The dialog filters names and offers locally as you type. An updated
     Companion reads the fixed ZSSW page with the browser's existing website
