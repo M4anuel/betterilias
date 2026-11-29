@@ -417,4 +417,33 @@ async def test_native_mutation_transport_contract(account, budget):
     assert json.loads(calls[-1].content) == {'items': [{'id': 'name', 'answers': ['Synthetic']}]}
 
 
+@pytest.mark.asyncio
+async def test_cancellation_surfaces_4xx_rejection_and_failed_payload(native, account, budget):
+    control = native[3]
+    registered(control)
+    intent = await prepare(native, 'cancel')
+    control['result'] = {'status': 'failed', 'error': 'Cannot cancel now'}
+    res = await submit(native, intent['intent'])
+    assert res['phase'] == 'rejected' and res['reason'] == 'Cannot cancel now'
+
+    intent2 = await prepare(native, 'cancel')
+    async def fail_400(self, operation, identifier, locale='de', *, answers=None, before_dispatch=None):
+        raise UnisportReadError('upstream_unavailable', status_code=400, reason='Deadline passed')
+    control['calls'].clear()
+    orig = booking.UnisportClient.mutate
+    booking.UnisportClient.mutate = fail_400
+    try:
+        res2 = await submit(native, intent2['intent'])
+    finally:
+        booking.UnisportClient.mutate = orig
+    assert res2['phase'] == 'rejected' and res2['reason'] == 'Deadline passed'
+
+    def handle_400(request):
+        return httpx.Response(400, json={'message': 'Not allowed'})
+    async with UnisportClient(account, transport=httpx.MockTransport(handle_400), budget=budget) as client:
+        with pytest.raises(UnisportReadError) as exc_info:
+            await client.mutate('cancelApplication', 42, 'en')
+        assert exc_info.value.status_code == 400 and exc_info.value.reason == 'Not allowed'
+
+
 from tests.test_unisport_client import account, budget

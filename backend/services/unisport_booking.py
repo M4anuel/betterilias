@@ -7,6 +7,7 @@ a mutation. Coordination requires the same local volume as UniSport login.
 import base64
 from datetime import date, datetime, timezone
 import json
+import logging
 import secrets
 import time
 
@@ -18,6 +19,8 @@ from backend.services import unisport_auth as auth
 from backend.services import unisport_applications as private_lists
 from backend.services.unisport_catalogue import plain_html, present_offer
 from backend.services.unisport_client import UnisportAccount, UnisportClient, UnisportReadError
+
+logger = logging.getLogger(__name__)
 
 TTL = 600
 MAX_FILE = 1_000_000
@@ -386,14 +389,20 @@ async def operate(owner, state, data, intent, step=None, supplied=None):
                 for key in ('infos', 'important', 'special', 'outage'):
                     value['offer'].pop(key, None)
                 put(intent, owner, state, context, value)
+                mutation_rejection = None
                 try:
                     async with private_lists.mutation(account):
                         result = await client.mutate(operation, identifier, value['locale'], answers=answers,
                             before_dispatch=lambda: check_connection(owner, state, account))
                     if value['kind'] == 'cancel':
                         confirmation = clean(result.get('confirmationText'))
+                        outcome = result if isinstance(result.get('status'), str) else result.get('result')
                         if step == 'start' and confirmation:
                             value.update(phase='confirmation', confirmation=confirmation)
+                        elif isinstance(outcome, dict) and outcome.get('status') == 'failed':
+                            value.update(phase='rejected', reason=clean(outcome.get('error') or outcome.get('message')))
+                        elif isinstance(result.get('error'), str) and result.get('error').strip():
+                            value.update(phase='rejected', reason=clean(result.get('error')))
                         else:
                             value['phase'] = 'uncertain'
                             returned = result.get('offer')
@@ -402,6 +411,9 @@ async def operate(owner, state, data, intent, step=None, supplied=None):
                                     value['cancelled_offer_readback'] = timestamp(occurrence(returned)) == timestamp(value['begin'])
                                 except BookingError:
                                     pass
+                            if not value.get('cancelled_offer_readback'):
+                                logger.warning('unisport_mutation_uncertain operation=%s offer_id=%s keys=%s',
+                                    operation, identifier, sorted(result.keys())[:10])
                     elif (step == 'start' or quick) and result.get('formComponents'):
                         value.update(phase='form', fields=schema(result['formComponents']))
                     else:
@@ -420,10 +432,16 @@ async def operate(owner, state, data, intent, step=None, supplied=None):
                         put(intent, owner, state, context, value)
                         raise
                     value.update(phase='unsupported', reason='')
-                except (UnisportReadError, OutboundUnavailable):
+                except (UnisportReadError, OutboundUnavailable) as exc:
+                    logger.warning('unisport_mutation_error operation=%s offer_id=%s code=%s status=%s',
+                        operation, identifier, getattr(exc, 'code', type(exc).__name__), getattr(exc, 'status_code', None))
                     value['phase'] = 'uncertain'
+                    if isinstance(exc, UnisportReadError) and exc.status_code in (400, 404, 409, 422):
+                        mutation_rejection = clean(exc.reason) or f'HTTP {exc.status_code}'
                 if value['phase'] == 'uncertain':
                     await reconcile(client, value)
+                    if value['phase'] == 'uncertain' and mutation_rejection:
+                        value.update(phase='rejected', reason=mutation_rejection)
             put(intent, owner, state, context, value)
         if invalidate:
             await private_lists.invalidate(account)

@@ -1,6 +1,7 @@
 """Pinned UniApp transport with explicit public reads and account-owned writes."""
 import hashlib
 import json
+import logging
 from dataclasses import dataclass
 
 import httpx
@@ -10,6 +11,7 @@ from backend.outbound_budget import OutboundBudget
 from backend.outbound_network import EgressTransport
 from backend.outbound_targets import TargetPolicy
 
+logger = logging.getLogger(__name__)
 ORIGIN = 'https://api.uniapp-backend.unibe.ch'
 BASE = ORIGIN + '/api/v3'
 MAX_BYTES = 2_000_000
@@ -19,8 +21,10 @@ MAX_APPLICATIONS = 10_000
 
 class UnisportReadError(Exception):
     """Fixed error category only: never include upstream bodies or credentials."""
-    def __init__(self, code):
+    def __init__(self, code, status_code=None, reason=''):
         self.code = code
+        self.status_code = status_code
+        self.reason = reason
         super().__init__(code)
 
 
@@ -86,9 +90,28 @@ class UnisportClient:
             async with self.client.stream(method, BASE + path, params={**(params or {}), 'locale': locale},
                     headers=headers, **({'json': body} if body is not None else {})) as response:
                 if response.status_code in (401, 403):
-                    raise UnisportReadError('connection_required')
+                    logger.warning('unisport_http_error method=%s path=%s status=%s', method, path, response.status_code)
+                    raise UnisportReadError('connection_required', status_code=response.status_code)
                 if response.status_code != 200:
-                    raise UnisportReadError('upstream_unavailable')
+                    logger.warning('unisport_http_error method=%s path=%s status=%s', method, path, response.status_code)
+                    reason = ''
+                    if method == 'POST' and response.status_code in (400, 404, 409, 422):
+                        raw_err = bytearray()
+                        async for chunk in response.aiter_bytes():
+                            raw_err.extend(chunk)
+                            if len(raw_err) > 4096:
+                                break
+                        try:
+                            err_json = json.loads(raw_err)
+                        except (ValueError, UnicodeError):
+                            err_json = None
+                        if isinstance(err_json, dict):
+                            for k in ('error', 'message', 'detail'):
+                                val = err_json.get(k)
+                                if isinstance(val, str) and val.strip():
+                                    reason = ' '.join(val.split())[:200]
+                                    break
+                    raise UnisportReadError('upstream_unavailable', status_code=response.status_code, reason=reason)
                 data = bytearray()
                 async for chunk in response.aiter_bytes():
                     data.extend(chunk)
