@@ -92,7 +92,7 @@ class UnisportClient:
                 if response.status_code in (401, 403):
                     logger.warning('unisport_http_error method=%s path=%s status=%s', method, path, response.status_code)
                     raise UnisportReadError('connection_required', status_code=response.status_code)
-                if response.status_code != 200:
+                if response.status_code not in ((200, 201) if method == 'POST' else (200,)):
                     logger.warning('unisport_http_error method=%s path=%s status=%s', method, path, response.status_code)
                     reason = ''
                     if method == 'POST' and response.status_code in (400, 404, 409, 422):

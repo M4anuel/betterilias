@@ -482,6 +482,12 @@ async def test_cancellation_surfaces_4xx_rejection_and_failed_payload(native, ac
         booking.UnisportClient.mutate = orig
     assert res2['phase'] == 'rejected' and res2['reason'] == 'Deadline passed'
 
+    def handle_201(request):
+        return httpx.Response(201, json={'confirmationText': 'Confirm fee?'})
+    async with UnisportClient(account, transport=httpx.MockTransport(handle_201), budget=budget) as client:
+        res_201 = await client.mutate('cancelApplication', 42, 'en')
+        assert res_201 == {'confirmationText': 'Confirm fee?'}
+
     def handle_400(request):
         return httpx.Response(400, json={'message': 'Not allowed'})
     async with UnisportClient(account, transport=httpx.MockTransport(handle_400), budget=budget) as client:
