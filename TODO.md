@@ -18,6 +18,8 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
 
 ## Unisport integration (in progress)
 
+- [x] Remove the redundant management action from confirmed booking dialogs (1.14.11).
+
 - [x] Verify cancellations for the original occurrence when the provider advances the offer date (1.14.10).
 
 - [x] Put booking confirmation and the official UniSport link in one dialog footer row (1.14.9).
