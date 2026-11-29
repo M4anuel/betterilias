@@ -1,0 +1,198 @@
+import json
+import time
+
+from fastapi.testclient import TestClient
+import pytest
+
+from backend.config import settings
+from backend.main import app
+from backend.services import unisport_auth as auth
+from backend.services import unisport_autosign as autosign
+from backend.services import unisport_booking as booking
+from backend.services import unisport_client as client_mod
+
+BEGIN = '2028-12-01T18:00:00+01:00'
+OPENS = '2020-01-01T10:00:00+00:00'
+
+
+@pytest.fixture(autouse=True)
+def isolated_unisport(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, 'coordination_dir', str(tmp_path / 'coordination'))
+    monkeypatch.setattr(settings, 'unisport_enabled', True)
+
+
+def _seed_account(session_token: str = 'a' * 43, subject: str = 'sub-1', affiliation: str = 'student@unibe.ch', *, expired: bool = False, with_refresh: bool = False):
+    owner = auth.digest(session_token)
+    state = 'state-' + subject
+    now = time.time()
+    data = {
+        'phase': 'connected',
+        'token': 'id-tok-' + subject,
+        'subject': subject,
+        'affiliation': affiliation,
+        'name': 'Student',
+        'expires_at': (now - 10) if expired else (now + 3600),
+    }
+    if with_refresh:
+        data['refresh_token_enc'] = auth._encrypt_refresh('rt-' + subject)
+    row_expires = now + (auth.REFRESH_TTL if with_refresh else 3600)
+    with auth.database() as db:
+        db.execute('INSERT OR REPLACE INTO connections VALUES (?, ?, ?, ?)', (owner, state, row_expires, json.dumps(data)))
+    return session_token, owner, auth.digest(state + ':' + subject), affiliation
+
+
+def _offer_payload(cost='None'):
+    return {
+        'id': 42,
+        'title': 'Tennis Individual game',
+        'sportName': 'Tennis',
+        'offerNextDate': {'begin': BEGIN, 'end': '2028-12-01T19:00:00+01:00'},
+        'registrationTimeSlot': {'begin': OPENS, 'end': BEGIN},
+        'status': 1,
+        'registration': 'Open',
+        'requiresConfirmation': False,
+        'generalInfos': [{'title': 'Costs', 'content': cost}],
+        'dateString': '01.12.2026',
+    }
+
+
+def test_autosign_http_crud_and_tenant_isolation():
+    tok1, _, scope1, aff1 = _seed_account('a' * 43, 'sub-1', 'student@unibe.ch')
+    tok2, _, scope2, aff2 = _seed_account('b' * 43, 'sub-2', 'staff@unibe.ch')
+    client = TestClient(app)
+    h1 = {'X-Unisport-Session': tok1, 'X-Unisport-Scope': scope1, 'X-Unisport-Affiliation': aff1}
+    h2 = {'X-Unisport-Session': tok2, 'X-Unisport-Scope': scope2, 'X-Unisport-Affiliation': aff2}
+
+    res = client.post('/api/unisport/autosign', headers=h1, json={
+        'offer_id': 42, 'begin': BEGIN, 'mode': 'once', 'opens': OPENS, 'title': 'Tennis',
+    })
+    assert res.status_code == 200
+    rule = res.json()['rule']
+    assert rule['status'] == 'scheduled' and rule['offer_id'] == 42
+
+    assert len(client.get('/api/unisport/autosign', headers=h1).json()['items']) == 1
+    assert client.get('/api/unisport/autosign', headers=h2).json()['items'] == []
+
+    # Account 2 cannot delete Account 1's rule.
+    assert client.delete('/api/unisport/autosign', headers=h2, params={'offer_id': 42, 'begin': BEGIN, 'mode': 'once'}).json()['deleted'] == 0
+    assert len(client.get('/api/unisport/autosign', headers=h1).json()['items']) == 1
+
+    assert client.delete('/api/unisport/autosign', headers=h1, params={'offer_id': 42, 'begin': BEGIN, 'mode': 'once'}).json()['deleted'] == 1
+    assert client.get('/api/unisport/autosign', headers=h1).json()['items'] == []
+
+
+@pytest.mark.anyio
+async def test_execute_rule_books_free_daily_and_skips_paid(monkeypatch):
+    _, owner, scope, aff = _seed_account('c' * 43, 'sub-3', 'student@unibe.ch')
+    past_opens = '2020-01-01T10:00:00+00:00'
+    rule = autosign.upsert_rule(owner, scope, aff, offer_id=42, begin=BEGIN, mode='once', opens=past_opens, title='Tennis')
+
+    cost = {'value': 'None'}
+    writes = []
+
+    class FakeClient:
+        def __init__(self, account):
+            self.registered = False
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        async def offer(self, offer_id, locale):
+            raw = _offer_payload(cost['value'])
+            if self.registered:
+                raw['status'] = 8
+            return raw
+        async def applications(self, locale):
+            if self.registered:
+                return [{'id': 42, 'offerNextDate': {'begin': BEGIN}, 'status': 8, 'registration': 'Registered'}]
+            return []
+        async def mutate(self, operation, identifier, locale, **kwargs):
+            writes.append(operation)
+            self.registered = True
+            return {'status': 'success'}
+
+    fake = FakeClient(None)
+    monkeypatch.setattr(booking, 'UnisportClient', lambda account: fake)
+
+    # Paid offer is skipped without mutating.
+    cost['value'] = 'CHF 15'
+    assert await autosign.execute_rule(rule['id']) == 'skipped'
+    assert writes == []
+
+    # Re-arm as free and execute -> confirmed.
+    cost['value'] = 'None'
+    rule2 = autosign.upsert_rule(owner, scope, aff, offer_id=42, begin=BEGIN, mode='once', opens=past_opens, title='Tennis')
+    assert await autosign.execute_rule(rule2['id']) == 'confirmed'
+    assert writes == ['apply']
+
+
+@pytest.mark.anyio
+async def test_execute_rule_refreshes_expired_id_token_before_booking(monkeypatch):
+    _, owner, scope, aff = _seed_account('d' * 43, 'sub-4', 'student@unibe.ch', expired=True, with_refresh=True)
+    past_opens = '2020-01-01T10:00:00+00:00'
+    rule = autosign.upsert_rule(owner, scope, aff, offer_id=42, begin=BEGIN, mode='once', opens=past_opens, title='Tennis')
+
+    async def fake_provider(url, own, **kwargs):
+        if url == auth.TOKEN:
+            assert kwargs['data']['grant_type'] == 'refresh_token'
+            return {'id_token': 'new-id-token', 'refresh_token': 'rt-new'}
+        return {'keys': []}
+
+    monkeypatch.setattr(auth, 'provider_json', fake_provider)
+    monkeypatch.setattr(auth, 'validate_id_token', lambda tok, keys: {'sub': 'sub-4', 'exp': int(time.time()) + 3600})
+
+    class FakeClient:
+        def __init__(self, account):
+            self.account = account
+            self.registered = False
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        async def offer(self, offer_id, locale):
+            assert self.account.id_token.get_secret_value() == 'new-id-token'
+            raw = _offer_payload('None')
+            if self.registered:
+                raw['status'] = 8
+            return raw
+        async def applications(self, locale):
+            if self.registered:
+                return [{'id': 42, 'offerNextDate': {'begin': BEGIN}, 'status': 8, 'registration': 'Registered'}]
+            return []
+        async def mutate(self, operation, identifier, locale, **kwargs):
+            self.registered = True
+            return {'status': 'success'}
+
+    fake_holder = {}
+    def make_client(account):
+        fake_holder['c'] = FakeClient(account)
+        return fake_holder['c']
+    monkeypatch.setattr(booking, 'UnisportClient', make_client)
+
+    assert await autosign.execute_rule(rule['id']) == 'confirmed'
+
+
+@pytest.mark.anyio
+async def test_execute_series_rule_rearms_for_next_week(monkeypatch):
+    _, owner, scope, aff = _seed_account('e' * 43, 'sub-5', 'student@unibe.ch')
+    past_opens = '2020-01-01T10:00:00+00:00'
+    rule = autosign.upsert_rule(owner, scope, aff, offer_id=42, begin='', mode='series', opens=past_opens, title='Tennis')
+
+    class FakeClient:
+        registered = False
+        def __init__(self, account): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        async def offer(self, offer_id, locale):
+            raw = _offer_payload('None')
+            if FakeClient.registered:
+                raw['status'] = 8
+            return raw
+        async def applications(self, locale):
+            if FakeClient.registered:
+                return [{'id': 42, 'offerNextDate': {'begin': BEGIN}, 'status': 8, 'registration': 'Registered'}]
+            return []
+        async def mutate(self, operation, identifier, locale, **kwargs):
+            FakeClient.registered = True
+            return {'status': 'success'}
+
+    monkeypatch.setattr(booking, 'UnisportClient', FakeClient)
+    assert await autosign.execute_rule(rule['id']) == 'scheduled'
+    saved = autosign.list_rules(owner, scope, aff)[0]
+    assert saved['status'] == 'scheduled' and saved['opens_at'] is None

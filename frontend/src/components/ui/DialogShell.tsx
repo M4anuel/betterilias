@@ -7,7 +7,7 @@ import { IconButton } from './Button';
 type Props = Omit<ComponentPropsWithoutRef<'dialog'>, 'open' | 'title' | 'onCancel' | 'onClose'> & {
   open?: boolean; title: ReactNode; titleId?: string; description?: ReactNode;
   headerMeta?: ReactNode; dismissOnBackdrop?: boolean;
-  onRequestClose: () => void; closeDisabled?: boolean; closeLabel?: string;
+  onRequestClose: () => void; closeDisabled?: boolean; closeLabel?: string; hideCloseButton?: boolean;
   footer?: ReactNode; size?: 'small' | 'medium' | 'large';
   bodyClassName?: string; ref?: Ref<HTMLDialogElement>;
 };
@@ -15,7 +15,7 @@ const sizes = { small: 'max-w-lg', medium: 'max-w-2xl', large: 'max-w-4xl' };
 
 /** Native modal lifecycle; the caller owns drafts, pending work and close guards. */
 export function DialogShell({ open = true, title, titleId, description, headerMeta, dismissOnBackdrop = false,
-  onRequestClose, closeDisabled = false, closeLabel, footer, size = 'medium', bodyClassName = '',
+  onRequestClose, closeDisabled = false, closeLabel, hideCloseButton = false, footer, size = 'medium', bodyClassName = '',
   className = '', children, ref, onPointerDown, onClick, ...props }: Props) {
   useLanguage();
   const generatedId = useId();
@@ -57,7 +57,7 @@ export function DialogShell({ open = true, title, titleId, description, headerMe
         {description && <p id={descriptionId} className="mt-1 break-words text-sm text-slate-600 dark:text-slate-300">{description}</p>}
         {headerMeta}
       </div>
-      <IconButton variant="ghost" label={closeLabel || t('Schliessen')} disabled={closeDisabled} onClick={onRequestClose}><X size={20} aria-hidden="true" /></IconButton>
+      {!hideCloseButton && <IconButton variant="ghost" label={closeLabel || t('Schliessen')} disabled={closeDisabled} onClick={onRequestClose}><X size={20} aria-hidden="true" /></IconButton>}
     </header>
     <div className={`min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 ${bodyClassName}`}>{children}</div>
     {footer && <footer className="shrink-0 border-t border-slate-200 p-4 dark:border-slate-700">{footer}</footer>}

@@ -4,6 +4,7 @@ No provider POST is automatically retried. A dispatched receipt survives crashes
 rechecking it only reads provider data. Public caches never authorize
 a mutation. Coordination requires the same local volume as UniSport login.
 """
+import asyncio
 import base64
 from datetime import date, datetime, timezone
 import json
@@ -16,7 +17,7 @@ from backend.coordination import SharedLock
 from backend.outbound_budget import OutboundUnavailable
 from backend.services import unisport_auth as auth
 from backend.services import unisport_applications as private_lists
-from backend.services.unisport_catalogue import plain_html, present_offer
+from backend.services.unisport_catalogue import has_free_cost, is_daily_offer, plain_html, present_offer
 from backend.services.unisport_client import UnisportAccount, UnisportClient, UnisportReadError
 
 TTL = 600
@@ -210,22 +211,31 @@ def membership(rows, offer_id, begin):
     return any(row.get('status') != 4 for row in matching_applications(rows, offer_id, begin))
 
 
+def signed_off(rows, offer_id, begin):
+    matches = matching_applications(rows, offer_id, begin)
+    return bool(matches) and all(row.get('status') == 4 for row in matches)
+
+
 async def fresh(client, offer_id, begin, locale):
     raw = await client.offer(offer_id, locale)
     if raw.get('id') != offer_id or timestamp(occurrence(raw)) != timestamp(begin):
         raise BookingError('offer_changed')
     rows = await client.applications(locale)
-    return raw, membership(rows, offer_id, begin)
+    return raw, membership(rows, offer_id, begin), signed_off(rows, offer_id, begin)
 
 
-def eligible(raw, registered, kind):
+def eligible(raw, registered, kind, *, cancelled=False):
     if raw.get('outage'):
         raise BookingError('booking_unavailable')
     if kind == 'cancel':
         if not registered or raw.get('status') != 8:
             raise BookingError('booking_unavailable')
     else:
-        if registered or raw.get('status') != 1 or timestamp(occurrence(raw)) <= datetime.now(timezone.utc):
+        if registered:
+            raise BookingError('booking_unavailable')
+        if cancelled:
+            raise BookingError('reregistration_unavailable')
+        if raw.get('status') != 1 or timestamp(occurrence(raw)) <= datetime.now(timezone.utc):
             raise BookingError('booking_unavailable')
         window = raw.get('registrationTimeSlot')
         if window is not None:
@@ -238,23 +248,33 @@ def view(intent, data):
 
 
 def quick_registration(offer):
-    """Only routine free training with a positive provider signal skips review."""
-    if (offer['requires_confirmation'] is not False or offer['offer_type'] != 'training'
-            or offer['important'] or offer['special']):
+    """Free daily offers and routine free training with no review flags skip terms."""
+    if offer.get('outage') or not has_free_cost(offer.get('infos') or []):
         return False
-    costs = [info['content'].strip().casefold() for info in offer['infos']
-             if info['title'].strip().casefold() in ('costs', 'kosten')]
-    return len(costs) == 1 and costs[0] in ('none', 'keine')
+    if is_daily_offer(offer):
+        return True
+    return (offer['requires_confirmation'] is False and offer['offer_type'] == 'training'
+            and not offer['important'] and not offer['special'])
 
 
 async def prepare(owner, state, data, offer_id, begin, kind, locale):
     account = account_for(data)
     async with UnisportClient(account) as client:
-        raw, registered = await fresh(client, offer_id, begin, locale)
+        raw, registered, cancelled = await fresh(client, offer_id, begin, locale)
+        window = raw.get('registrationTimeSlot')
+        if kind != 'cancel' and not registered and isinstance(window, dict):
+            try:
+                opens_at = timestamp(window.get('begin'))
+                delay = (opens_at - datetime.now(timezone.utc)).total_seconds()
+                if 0 < delay <= 2.0:
+                    await asyncio.sleep(delay)
+                    raw, registered, cancelled = await fresh(client, offer_id, begin, locale)
+            except BookingError:
+                pass
     check_connection(owner, state, account)
     if kind == 'auto':
         kind = 'cancel' if registered else 'apply'
-    eligible(raw, registered, kind)
+    eligible(raw, registered, kind, cancelled=cancelled)
     context = context_key(account, offer_id, begin)
     async with SharedLock('unisport-booking:' + context).async_():
         check_connection(owner, state, account)
@@ -277,6 +297,9 @@ async def prepare(owner, state, data, offer_id, begin, kind, locale):
                 async with UnisportClient(account) as client:
                     await reconcile(client, prior, allow_cancel_retry=True)
                 check_connection(owner, state, account)
+                put(previous[0], previous[1], previous[2], context, prior)
+            if prior['phase'] == 'confirmation' and prior['kind'] == 'cancel' and previous[1:3] != (owner, state):
+                prior['phase'] = 'expired'
                 put(previous[0], previous[1], previous[2], context, prior)
             if prior['phase'] not in ('confirmed', 'rejected', 'expired') or prior['kind'] == kind and prior['phase'] == 'confirmed':
                 if previous[1:3] == (owner, state):
@@ -359,7 +382,7 @@ async def operate(owner, state, data, intent, step=None, supplied=None):
                     raise BookingError('intent_expired')
                 answers = validate_answers(value['fields'], supplied or {}) if step == 'answers' else None
                 try:
-                    raw, registered = await fresh(client, value['offer']['id'], value['begin'], value['locale'])
+                    raw, registered, _ = await fresh(client, value['offer']['id'], value['begin'], value['locale'])
                     if step != 'answers':
                         eligible(raw, registered, value['kind'])
                     elif raw.get('outage'):
@@ -468,6 +491,7 @@ async def operate(owner, state, data, intent, step=None, supplied=None):
                             value['reason'] = mutation_status_reason
             put(intent, owner, state, context, value)
         if invalidate:
-            await private_lists.invalidate(account)
+            cancelled = (value['offer']['id'], value['begin']) if value['phase'] == 'confirmed' and value['kind'] == 'cancel' else None
+            await private_lists.invalidate(account, cancelled=cancelled)
         check_connection(owner, state, account)
         return view(intent, value)

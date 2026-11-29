@@ -73,7 +73,7 @@ export function readSportRoute(params: URLSearchParams): SportRoute {
 
 export type UnisportApplication = {
   id?: number; title?: string; status?: number; registration?: string; begin?: string;
-  end?: string; freePlaces?: unknown; offerNextDate?: { begin?: string; end?: string };
+  end?: string; freePlaces?: unknown; archived?: boolean; offerNextDate?: { begin?: string; end?: string };
 };
 
 const zone = 'Europe/Zurich';
@@ -114,6 +114,10 @@ export function applicationStart(item: UnisportApplication): string {
   return item.begin || item.offerNextDate?.begin || '';
 }
 
+export function applicationEnd(item: UnisportApplication): string {
+  return item.end || item.offerNextDate?.end || applicationStart(item);
+}
+
 export function occurrenceKey(id: number | undefined, begin: string): string {
   return JSON.stringify([id, instant(begin)]);
 }
@@ -128,6 +132,13 @@ function isTennisCourt(offer: UnisportOffer) {
 export function isWeeklyOffer(offer: UnisportOffer) {
   return offer.offer_type === 'training' || isTennisCourt(offer) ||
     cardOfferType(offer) === 'daily' && Boolean(offer.schedule_day && /\d\s*[-–]\s*\d/.test(offer.date_range ?? ''));
+}
+
+const freeCostPattern = /^(?:none|no fees?|keine|keine gebühren|free|gratis|kostenlos|chf\s*0(?:[.,]00?)?|0(?:[.,]00?)?(?:\s*chf)?)[.!]?$/i;
+
+export function hasFreeOfferCost(infos?: { title: string; content: string }[]) {
+  const costs = infos?.filter(info => ['costs', 'cost', 'kosten'].includes(info.title.trim().toLowerCase())) ?? [];
+  return costs.length === 1 && freeCostPattern.test(costs[0].content.trim());
 }
 
 export function cardOfferType(offer: UnisportOffer) {
@@ -171,21 +182,118 @@ export function registrationState(offer: UnisportOffer, now: number) {
   if (offer.cancelled) return 'cancelled';
   if (offer.registration_state === 7) return 'drop_in';
   if (closes <= now || instant(offer.begin) <= now || offer.registration_state === 3) return 'closed';
-  if (opens > now) return 'opening';
+  if (opens - 500 > now) return 'opening';
   if (offer.registration_state === 6 || offerAvailability(offer).kind === 'full') return 'full';
   if (offer.registration_state === 1) return 'available';
   return 'check';
 }
 
-export function downloadSportCalendar(title: string, start: number, end: number, location: string, reminder = false) {
+export type SportCalendarEntry = { title: string; start: number; end: number; location?: string; reminder?: boolean; uid?: string };
+export type SyncedSportCalendarEntry = SportCalendarEntry & { key: string };
+export const UNISPORT_CALENDAR_COURSE_ID = 'unisport';
+
+const CAL_SOURCES_KEY = 'betterilias_unisport_calendar_sources';
+const CAL_EXCLUDED_KEY = 'betterilias_unisport_calendar_excluded';
+const CAL_DISABLED_KEY = 'betterilias_unisport_calendar_sync_disabled';
+
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJson(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch { /* ignore */ }
+}
+
+function notifyUnisportCalendarUpdated() {
+  window.dispatchEvent(new Event('unisport-calendar-updated'));
+}
+
+export function getUnisportCalendarExcluded(): Set<string> {
+  const list = readJson<unknown>(CAL_EXCLUDED_KEY, []);
+  return new Set(Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string') : []);
+}
+
+export function setUnisportCalendarExcluded(keys: Set<string>) {
+  writeJson(CAL_EXCLUDED_KEY, [...keys]);
+  notifyUnisportCalendarUpdated();
+}
+
+export function isUnisportCalendarSyncEnabled(source: string): boolean {
+  const disabled = readJson<unknown>(CAL_DISABLED_KEY, []);
+  return !(Array.isArray(disabled) && disabled.includes(source));
+}
+
+export function setUnisportCalendarSyncEnabled(source: string, enabled: boolean) {
+  const current = readJson<unknown>(CAL_DISABLED_KEY, []);
+  const next = new Set(Array.isArray(current) ? current.filter((item): item is string => typeof item === 'string') : []);
+  if (enabled) next.delete(source);
+  else next.add(source);
+  writeJson(CAL_DISABLED_KEY, [...next]);
+  notifyUnisportCalendarUpdated();
+}
+
+export function publishUnisportCalendarSource(source: string, entries: SyncedSportCalendarEntry[]) {
+  const current = readJson<Record<string, SyncedSportCalendarEntry[]>>(CAL_SOURCES_KEY, {});
+  const next = { ...(current && typeof current === 'object' ? current : {}), [source]: entries };
+  if (JSON.stringify(current?.[source] ?? null) === JSON.stringify(entries)) return;
+  writeJson(CAL_SOURCES_KEY, next);
+  notifyUnisportCalendarUpdated();
+}
+
+export function getSyncedUnisportCalendarEntries(): SyncedSportCalendarEntry[] {
+  const sources = readJson<Record<string, SyncedSportCalendarEntry[]>>(CAL_SOURCES_KEY, {});
+  if (!sources || typeof sources !== 'object') return [];
+  const excluded = getUnisportCalendarExcluded();
+  const disabled = readJson<unknown>(CAL_DISABLED_KEY, []);
+  const disabledSet = new Set(Array.isArray(disabled) ? disabled.filter((item): item is string => typeof item === 'string') : []);
+  const result: SyncedSportCalendarEntry[] = [];
+  for (const [source, entries] of Object.entries(sources)) {
+    if (disabledSet.has(source) || !Array.isArray(entries)) continue;
+    for (const entry of entries) {
+      if (entry && typeof entry.key === 'string' && Number.isFinite(entry.start) && !excluded.has(entry.key)) {
+        result.push(entry);
+      }
+    }
+  }
+  result.sort((a, b) => a.start - b.start || a.end - b.end);
+  const merged: SyncedSportCalendarEntry[] = [];
+  for (const entry of result) {
+    const prev = merged[merged.length - 1];
+    if (
+      prev &&
+      prev.title === entry.title &&
+      (prev.location || '') === (entry.location || '') &&
+      Number.isFinite(prev.end) && prev.end > prev.start &&
+      Number.isFinite(entry.end) && entry.end > entry.start &&
+      entry.start >= prev.start && entry.start <= prev.end
+    ) {
+      prev.end = Math.max(prev.end, entry.end);
+    } else {
+      merged.push({ ...entry });
+    }
+  }
+  return merged;
+}
+
+export function downloadSportCalendarEntries(entries: SportCalendarEntry[]) {
   const escape = (value: string) => value.replace(/\\/g, '\\\\').replace(/\r?\n|\r/g, '\\n').replace(/[;,]/g, '\\$&');
   const format = (time: number) => new Date(time).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   const lines = [
-    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//BetterIlias//Unisport//EN', 'BEGIN:VEVENT',
-    `UID:${crypto.randomUUID()}@betterilias`, `DTSTAMP:${format(Date.now())}`, `DTSTART:${format(start)}`,
-    ...(end > start ? [`DTEND:${format(end)}`] : []), `SUMMARY:${escape(title)}`, `LOCATION:${escape(location)}`,
-    ...(reminder ? ['BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT5M', `DESCRIPTION:${escape(title)}`, 'END:VALARM'] : []),
-    'END:VEVENT', 'END:VCALENDAR', '',
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//BetterIlias//Unisport//EN',
+    ...entries.filter(entry => Number.isFinite(entry.start)).flatMap(({ title, start, end, location = '', reminder, uid }) => [
+      'BEGIN:VEVENT', `UID:${escape(uid ?? crypto.randomUUID())}@betterilias`, `DTSTAMP:${format(Date.now())}`, `DTSTART:${format(start)}`,
+      ...(end > start ? [`DTEND:${format(end)}`] : []), `SUMMARY:${escape(title)}`, `LOCATION:${escape(location)}`,
+      ...(reminder ? ['BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT5M', `DESCRIPTION:${escape(title)}`, 'END:VALARM'] : []),
+      'END:VEVENT',
+    ]),
+    'END:VCALENDAR', '',
   ];
   const url = URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8' }));
   const link = document.createElement('a');
@@ -195,6 +303,9 @@ export function downloadSportCalendar(title: string, start: number, end: number,
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export function downloadSportCalendar(title: string, start: number, end: number, location: string, reminder = false) {
+  downloadSportCalendarEntries([{ title, start, end, location, reminder }]);
+}
 /** Website course IDs differ from UniApp IDs; derive only from known ZSSW offers. */
 export function unisportParticipantsUrl(offerUrl?: string | null): string | null {
   if (!offerUrl || /[\\\x00-\x20\x7f]/.test(offerUrl)) return null;

@@ -1,5 +1,21 @@
 @import "tailwindcss";
 
+.unisport-opening-picker::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .unisport-openings-day { animation: unisport-openings-enter 180ms ease-out; }
+}
+
+@keyframes unisport-openings-enter {
+  from { opacity: 0; transform: translateY(3px); }
+}
+
 :root {
   --sport-level-1: #38BDF8;
   --sport-level-2: #0369A1;
@@ -13,42 +29,58 @@
   --sport-level-10: #64748B;
 }
 
+.unisport-workspace {
+  scrollbar-gutter: stable;
+}
+
 .unisport-offer-card {
   --offer-surface: var(--color-white);
   background: var(--offer-surface);
 }
-.unisport-offer-card[data-registration="open"] { --offer-surface: var(--color-emerald-50); }
-.unisport-offer-card[data-registration="inactive"] { --offer-surface: var(--color-slate-50); }
 .dark .unisport-offer-card { --offer-surface: var(--color-slate-900); }
-.dark .unisport-offer-card[data-registration="open"] {
-  --offer-surface: color-mix(in oklab, var(--color-emerald-950) 35%, var(--color-slate-900));
-}
-.dark .unisport-offer-card[data-registration="inactive"] {
-  --offer-surface: color-mix(in oklab, var(--color-slate-800) 30%, var(--color-slate-900));
-}
 .unisport-offer-legend {
   background: linear-gradient(to bottom, transparent calc(50% - 1px), var(--offer-surface) calc(50% - 1px));
 }
 .unisport-registration-action:last-child { border-bottom-right-radius: inherit; }
 .unisport-registration-action .unisport-register-button { border-bottom-right-radius: inherit !important; }
-.unisport-offer-card[data-registration="open"] .unisport-registration-action {
-  background: var(--color-emerald-100);
+.unisport-offer-card[data-registration="open"] .unisport-register-button:enabled {
+  --registration-highlight: var(--color-emerald-100);
+  background: color-mix(in oklab, var(--registration-highlight) 35%, var(--offer-surface));
 }
-.unisport-offer-card[data-registration="inactive"] .unisport-registration-action {
-  background: var(--color-slate-200);
+.dark .unisport-offer-card[data-registration="open"] .unisport-register-button:enabled {
+  --registration-highlight: var(--color-emerald-900);
 }
-.unisport-offer-card[data-registration="registered"] .unisport-registration-action {
-  background: var(--color-rose-50);
+.unisport-offer-card[data-registration="open"] .unisport-register-button:enabled:is(:hover, :focus-visible) {
+  background: color-mix(in oklab, var(--registration-highlight) 60%, var(--offer-surface));
 }
-.dark .unisport-offer-card[data-registration="open"] .unisport-registration-action {
-  background: color-mix(in oklab, var(--color-emerald-900) 50%, var(--color-slate-900));
+
+.unisport-time-thumb {
+  appearance: none;
+  background: transparent;
+  pointer-events: none;
+  outline: none;
 }
-.dark .unisport-offer-card[data-registration="inactive"] .unisport-registration-action {
-  background: var(--color-slate-800);
+.unisport-time-thumb::-webkit-slider-thumb {
+  appearance: none;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  border: 14px solid transparent;
+  border-radius: 50%;
+  background: var(--color-teal-700) padding-box;
 }
-.dark .unisport-offer-card[data-registration="registered"] .unisport-registration-action {
-  background: color-mix(in oklab, var(--color-rose-950) 55%, var(--color-slate-900));
+.unisport-time-thumb::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  border: 14px solid transparent;
+  border-radius: 50%;
+  background: var(--color-teal-700) padding-box;
 }
+.dark .unisport-time-thumb::-webkit-slider-thumb { background-color: var(--color-teal-400); }
+.dark .unisport-time-thumb::-moz-range-thumb { background-color: var(--color-teal-400); }
+.unisport-time-thumb:focus-visible::-webkit-slider-thumb { border-color: color-mix(in srgb, var(--color-teal-500) 30%, transparent); }
+.unisport-time-thumb:focus-visible::-moz-range-thumb { border-color: color-mix(in srgb, var(--color-teal-500) 30%, transparent); }
 
 .unisport-autosign-success {
   color: var(--color-green-700);
@@ -69,6 +101,96 @@
 @keyframes unisport-autosign-draw {
   from { stroke-dashoffset: 1; }
   to { stroke-dashoffset: 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .favourite-star-animating {
+    animation: favourite-star-pop 450ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+    transform-origin: center;
+  }
+}
+
+@keyframes favourite-star-pop {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  35% {
+    transform: rotate(90deg) scale(0.2);
+  }
+  72% {
+    transform: rotate(144deg) scale(1.25);
+  }
+  100% {
+    transform: rotate(144deg) scale(1);
+  }
+}
+
+.unisport-registering-dots > span {
+  display: inline-block;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .unisport-registering-dots > span {
+    animation: unisport-dot-jump 1.4s ease-in-out infinite;
+  }
+  .unisport-registering-dots > span:nth-child(2) {
+    animation-delay: 140ms;
+  }
+  .unisport-registering-dots > span:nth-child(3) {
+    animation-delay: 280ms;
+  }
+}
+
+@keyframes unisport-dot-jump {
+  0%, 30%, 100% {
+    transform: translateY(0);
+  }
+  15% {
+    transform: translateY(-3.5px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .unisport-cancel-progress {
+    animation: unisport-cancel-countdown 5.5s linear forwards;
+  }
+  .unisport-cancel-label {
+    animation: unisport-cancel-label-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .unisport-banner-in {
+    animation: unisport-banner-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@keyframes unisport-banner-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes unisport-cancel-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes unisport-cancel-label-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .ui-dialog { width: calc(100vw - 2rem); max-height: min(90dvh, calc(var(--visible-height, 100dvh) - 2rem)); }

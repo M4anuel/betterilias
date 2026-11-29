@@ -80,6 +80,8 @@ def test_explore_schedule_conflicts_and_opening_reminders(workflow_page, width, 
                    'registration_state': 1}
     open_tennis = {**next_tennis, 'id': 7}
     application = {**registered, 'status': 8, 'registration': 'Confirmed by provider'}
+    old_application = {'id': 57, 'title': 'Logged badminton', 'status': 8, 'archived': True,
+                       'begin': (start - timedelta(days=30)).isoformat(), 'end': (end - timedelta(days=30)).isoformat()}
     tennis_applications = [{**tennis, 'status': 8}, {**tennis, 'id': 6, 'status': 8, 'freePlaces': '0',
                            'begin': (start - timedelta(hours=5)).isoformat(),
                            'end': (start - timedelta(hours=4)).isoformat()}]
@@ -94,7 +96,10 @@ def test_explore_schedule_conflicts_and_opening_reminders(workflow_page, width, 
                     'sports': ['Volleyball', 'Yoga', 'Climbing', 'Tennis'],
                     'fetched_at': now.timestamp(), 'stale': False}
         elif path.endswith('/applications'):
-            data = {'items': [application, *tennis_applications], 'fetched_at': now.timestamp()}
+            data = {'items': [application, *tennis_applications, old_application], 'fetched_at': now.timestamp()}
+        elif path.endswith('/offers/57'):
+            route.fulfill(status=404, content_type='application/json', body='{}')
+            return
         elif path.endswith('/offers/2'):
             data = {'offer': opening, 'fetched_at': now.timestamp()}
         elif path.endswith('/offers/1'):
@@ -266,8 +271,25 @@ def test_explore_schedule_conflicts_and_opening_reminders(workflow_page, width, 
     nav.get_by_role('button', name=tr['unisport.my_sport'], exact=True).click()
     page.get_by_role('article', name='Flow training', exact=True).get_by_role('button', name=tr['unisport.autosign_in'], exact=True).wait_for()
     page.get_by_role('listitem').get_by_role('button', name='Yoga', exact=True).wait_for()
+    registrations = page.get_by_role('table', name=tr['unisport.applications'])
+    history = page.get_by_role('checkbox', name=tr['unisport.show_registration_history'])
+    old = registrations.get_by_role('row').filter(has_text='Logged badminton')
+    assert not old.is_visible()
+    history.check()
+    assert old.get_by_role('checkbox').is_checked()
+    assert not old.get_by_role('button', name=tr['unisport.participants'], exact=True).is_visible()
+    assert not old.get_by_role('button', name=tr['unisport.cancel_registration'], exact=True).is_visible()
+    old.get_by_role('button', name='Logged badminton').click()
+    archived_dialog = page.get_by_role('dialog', name='Logged badminton')
+    archived_dialog.get_by_text(tr['unisport.logged_offer_fallback'], exact=True).wait_for()
+    assert archived_dialog.get_by_text(tr['unisport.on_registration_list'], exact=True).is_visible()
+    page.keyboard.press('Escape')
+    archived_dialog.wait_for(state='hidden')
+    page.screenshot(path=str(screenshots / f'my-sport-{width}-{height}-{code}-{scheme}.png'))
+    reminders = page.get_by_role('heading', name=tr['unisport.reminders'], exact=True).locator('..')
+    assert reminders.get_by_role('checkbox').is_checked()
     with page.expect_download() as event:
-        page.get_by_role('button', name=tr['unisport.add_calendar'], exact=True).click()
+        reminders.get_by_role('button', name=tr['unisport.add_calendar'], exact=True).click()
     calendar = Path(event.value.path()).read_text(encoding='utf-8')
     assert 'BEGIN:VALARM' in calendar and 'TRIGGER:-PT5M' in calendar and 'Flow training' in calendar
     opening.update(begin=(start + timedelta(days=7, hours=2)).isoformat(), end=(end + timedelta(days=7, hours=2)).isoformat(),

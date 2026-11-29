@@ -3,14 +3,15 @@ import { CalendarDays, Compass, Dumbbell, Heart, LayoutGrid, LoaderCircle, Refre
 import { t, useLanguage } from '../lib/i18n';
 import { unisportCompanion, unisportCredential, unisportFetch } from '../lib/unisport';
 import { Button, IconButton } from './ui/Button';
+import { FeedbackBanner } from './ui/FeedbackBanner';
 import { ErrorNotice } from './ErrorNotice';
 import { UnisportCatalogue } from './UnisportCatalogue';
 import { clearPrivate, readPrivate, writePrivate } from '../lib/unisportCache';
-import { applicationStart, instant, type SportRoute, type SportView, type UnisportApplication as Application, UnisportOffer, unisportDate } from '../lib/unisportOffers';
+import { applicationEnd, applicationStart, instant, occurrenceKey, type SportRoute, type SportView, type UnisportApplication as Application, UnisportOffer, unisportDate } from '../lib/unisportOffers';
 import { RegistrationAction } from './UnisportSession';
 import { navigationGuard } from '../lib/navigationGuard';
 import { UnisportParticipants } from './UnisportParticipants';
-import { UnisportWebsiteLogin } from './UnisportWebsiteLogin';
+import { UnisportPersonalTable } from './UnisportPersonalTable';
 import { UnisportIliasConnection } from './UnisportIliasConnection';
 
 type Connection = { phase: 'disconnected' | 'pending' | 'exchanging' | 'connected'; affiliation: string | null; scope?: string | null };
@@ -56,6 +57,7 @@ export function UnisportView({ route, onNavigate }: { route?: SportRoute; onNavi
   const [applicationLoading, setApplicationLoading] = useState(false);
   const [applicationRefresh, setApplicationRefresh] = useState(0);
   const [applicationsChanged, setApplicationsChanged] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const [catalogueOffers, setCatalogueOffers] = useState<UnisportOffer[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(true);
@@ -66,7 +68,7 @@ export function UnisportView({ route, onNavigate }: { route?: SportRoute; onNavi
   const personalScope = JSON.stringify([connection.scope, connection.affiliation, locale]);
   const visibleApplications = personalScope === applicationsScope ? applications : null;
   const previousAccount = useRef<string | null>(null);
-  const officialOffers = useMemo(() => new Map(catalogueOffers.map(offer => [offer.id, offer.url])), [catalogueOffers]);
+  const officialOffers = useMemo(() => new Map(catalogueOffers.map(offer => [offer.id, offer])), [catalogueOffers]);
 
   useEffect(() => {
     const listener = (event: Event) => {
@@ -94,7 +96,7 @@ export function UnisportView({ route, onNavigate }: { route?: SportRoute; onNavi
     const cached = !applicationRefresh ? readPrivate<Application[]>(scope, affiliation, 'applications', locale) : null;
     const read = cached ? Promise.resolve({ items: cached.data, fetched_at: cached.fetched_at })
       : unisportFetch<Application[] | { items: Application[]; fetched_at: number }>(
-        '/applications?metadata=true' + (applicationRefresh ? '&refresh=true' : ''), credential, 'GET',
+        '/applications?metadata=true&history=true' + (applicationRefresh ? '&refresh=true' : ''), credential, 'GET',
         undefined, controller.signal, scope, affiliation,
       );
     void read.then(result => {
@@ -179,50 +181,77 @@ export function UnisportView({ route, onNavigate }: { route?: SportRoute; onNavi
     setConnection({ phase: 'disconnected', affiliation: null });
   });
 
+  const [cancelNotice, setCancelNotice] = useState<string | null>(null);
+  useEffect(() => {
+    const onCancelNotice = (event: Event) => {
+      const detail = (event as CustomEvent<{ message?: string }>).detail;
+      if (detail?.message) setCancelNotice(detail.message);
+    };
+    window.addEventListener('unisport-cancel-notice', onCancelNotice);
+    return () => window.removeEventListener('unisport-cancel-notice', onCancelNotice);
+  }, []);
+
   const refreshApplications = () => setApplicationRefresh(value => value + 1);
-  const registrations = connection.phase === 'connected' && connection.affiliation ? <section className="space-y-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
-    <div className="flex items-center justify-between gap-2">
-      <h2 className="text-lg font-bold">{t('unisport.applications')}</h2>
-      <IconButton label={t('unisport.refresh_applications')} loading={applicationLoading} onClick={refreshApplications}><RefreshCw size={18} aria-hidden="true" /></IconButton>
-    </div>
-    {applicationError && <ErrorNotice message={applicationError} connectionInline onRetry={refreshApplications} retryDisabled={applicationLoading} />}
-    {applicationLoading && !visibleApplications && <p role="status" className="text-sm">{t('unisport.loading_applications')}</p>}
-    {applicationsChanged && <p role="status" className="text-sm">{t('unisport.applications_changed')}</p>}
-    {visibleApplications && applicationsAt && <p className="text-xs text-slate-500 dark:text-slate-400">{t('unisport.cached_at', {
-      time: unisportDate(new Date(applicationsAt * 1000).toISOString(), locale),
-    })}</p>}
-    {visibleApplications?.length === 0 && <p className="text-sm">{t('unisport.no_applications')}</p>}
-    {visibleApplications && [false, true].map(past => {
-      const items = visibleApplications.filter(item => past === (instant(item.end || item.offerNextDate?.end || applicationStart(item)) < Date.now()))
-        .sort((first, second) => (instant(applicationStart(first)) - instant(applicationStart(second))) * (past ? -1 : 1));
-      if (!items.length) return null;
-      return <section key={String(past)} className="space-y-2">
-        <h3 className="font-semibold">{t(past ? 'unisport.past_activities' : 'unisport.current_registrations')}</h3>
-        <ul className="divide-y divide-slate-200 dark:divide-slate-700">
-          {items.map((item, index) => {
-            const begin = applicationStart(item);
-            return <li key={JSON.stringify([item.id, begin, index])} className="space-y-1 break-words py-2">
-              <h4 className="font-semibold">{item.title || t('unisport.offer')}</h4>
-              {begin && <p className="text-sm">{unisportDate(begin, locale)}</p>}
-              <p className="text-sm">{item.registration || t(item.status === 4 ? 'unisport.user_cancelled' : 'unisport.on_registration_list')}</p>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                {!past && item.id && item.status === 8 && <RegistrationAction offer={{
-                  id: item.id, title: item.title || t('unisport.offer'), begin, end: '', sport: '', opens: '', closes: '',
-                  level: '', location: '', address: '', status: '', free_places: '', cancelled: false, url: null,
-                }} actions={{
-                  account: { credential, scope: connection.scope, affiliation: connection.affiliation },
-                  now: Date.now(), registered: true, canCancel: true, favourite: false, reminded: false,
-                  toggleFavourite: () => {}, toggleReminder: () => {}, onBookingClosed: refreshApplications,
-                }} />}
-                {item.id && item.status !== 4 && connection.scope && <UnisportParticipants
-                  offerUrl={officialOffers.get(item.id)} scope={connection.scope} affiliation={connection.affiliation!} />}
-              </div>
-            </li>;
-          })}
-        </ul>
-      </section>;
-    })}
-  </section> : null;
+  const registrations = (openOffer: (offer: UnisportOffer, logged?: boolean) => void) => {
+    const now = Date.now();
+    const label = t('unisport.applications');
+    const rows = (visibleApplications ?? []).flatMap(item => {
+      if (item.status === 4) return [];
+      const begin = applicationStart(item), end = applicationEnd(item);
+      const startTime = instant(begin), endTime = instant(end);
+      const past = Boolean(item.archived) || endTime <= now;
+      if (past && !showHistory) return [];
+      const matched = item.id ? officialOffers.get(item.id) : undefined;
+      const current = matched && instant(matched.begin) === startTime ? matched : undefined;
+      const title = item.title || t('unisport.offer');
+      const status = item.registration || t('unisport.on_registration_list');
+      const fallback: UnisportOffer = {
+        id: item.id ?? 0, title, begin, end, sport: matched?.sport || '', opens: '', closes: '',
+        level: '', location: '', address: '', status, free_places: '', cancelled: false, url: null,
+      };
+      return [{
+        key: Number.isFinite(startTime) ? occurrenceKey(item.id, begin) : JSON.stringify([item.id, begin, title]),
+        name: title, date: unisportDate(begin, locale), status,
+        startTime, past,
+        onOpen: item.id ? () => openOffer(current ?? fallback, true) : undefined,
+        calendar: Number.isFinite(startTime) ? {
+          title, start: startTime, end: endTime, location: current?.location,
+          uid: item.id ? `sport-${item.id}-${startTime}` : undefined,
+        } : undefined,
+        actions: !past && item.status === 8 && Number.isFinite(startTime) ? <>
+          <RegistrationAction offer={current ?? fallback} actions={{
+            account: { credential, scope: connection.scope, affiliation: connection.affiliation },
+            now, registered: true, canCancel: true, favourite: false, reminded: false,
+            toggleFavourite: () => {}, toggleReminder: () => {}, onBookingClosed: refreshApplications,
+          }} />
+          {connection.scope && connection.affiliation && <UnisportParticipants
+            offerUrl={matched?.url} scope={connection.scope} affiliation={connection.affiliation} />}
+        </> : undefined,
+      }];
+    }).sort((a, b) => Number(a.past) - Number(b.past) || (a.startTime - b.startTime) * (a.past ? -1 : 1));
+
+    return <section className="min-w-0 space-y-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-bold">{label}</h2>
+        {connection.phase === 'connected' && <IconButton label={t('unisport.refresh_applications')} loading={applicationLoading}
+          onClick={refreshApplications}><RefreshCw size={18} aria-hidden="true" /></IconButton>}
+      </div>
+      {connection.phase !== 'connected' || !connection.affiliation ? <p className="text-sm">{t('unisport.disconnected')}</p> : <>
+        <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+          <input type="checkbox" checked={showHistory} onChange={event => setShowHistory(event.currentTarget.checked)} className="size-4 accent-teal-600" />
+          {t('unisport.show_registration_history')}
+        </label>
+        {applicationError && <ErrorNotice message={applicationError} connectionInline onRetry={refreshApplications} retryDisabled={applicationLoading} />}
+        {applicationLoading && !visibleApplications && <p role="status" className="text-sm">{t('unisport.loading_applications')}</p>}
+        {applicationsChanged && <p role="status" className="text-sm">{t('unisport.applications_changed')}</p>}
+        {visibleApplications && applicationsAt && <p className="text-xs text-slate-500 dark:text-slate-400">{t('unisport.cached_at', {
+          time: unisportDate(new Date(applicationsAt * 1000).toISOString(), locale),
+        })}</p>}
+        {rows.length > 0 && <UnisportPersonalTable key={personalScope} label={label} rows={rows} dateLabel={t('unisport.date')} syncSource="applications" />}
+        {visibleApplications && rows.length === 0 && <p className="text-sm">{t('unisport.no_applications')}</p>}
+      </>}
+    </section>;
+  };
 
   return <section className="mx-auto w-full min-w-0 max-w-7xl space-y-4 p-3 text-slate-800 sm:p-6 dark:text-slate-100" aria-labelledby="unisport-title">
     <header className="space-y-2 !p-0">
@@ -240,16 +269,14 @@ export function UnisportView({ route, onNavigate }: { route?: SportRoute; onNavi
       </nav>
     </header>
     {error && <ErrorNotice message={error} connectionInline onRetry={() => void run(sequence => refresh(sequence))} retryDisabled={busy} />}
-    {(view === 'my_sport' || legacyLogin) && <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+    {cancelNotice && <FeedbackBanner tone="success" message={cancelNotice}
+      onDismiss={() => setCancelNotice(null)} className="unisport-banner-in !rounded-xl !p-3" />}
+    {legacyLogin && <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
       <p role="status" className="flex items-center gap-2 font-semibold">
         {(waiting || busy) && <LoaderCircle size={18} aria-hidden="true" className="shrink-0 animate-spin motion-reduce:animate-none" />}
         {t(waiting ? 'unisport.waiting' : connection.phase === 'connected' ? 'unisport.connected' : 'unisport.disconnected')}
       </p>
-      <p className="text-sm text-slate-600 dark:text-slate-400">{legacyLogin ? t('unisport.login_hint') : t('unibe.extension_hint')}</p>
-      {!legacyLogin && connection.affiliation && <p className="text-sm">
-        {t('unisport.affiliation')}: {connection.affiliation.slice(connection.affiliation.lastIndexOf('@') + 1)}
-      </p>}
-      {legacyLogin && <>
+      <p className="text-sm text-slate-600 dark:text-slate-400">{t('unisport.login_hint')}</p>
       <div className="flex flex-wrap gap-2">
         {!waiting && <Button variant="primary" loading={busy} onClick={connect}>{t(connection.phase === 'connected' ? 'unisport.reconnect' : 'unisport.connect')}</Button>}
         {(waiting || connection.phase === 'connected') && <Button disabled={busy} onClick={disconnect}>{t(waiting ? 'unisport.cancel' : 'unisport.disconnect')}</Button>}
@@ -275,11 +302,6 @@ export function UnisportView({ route, onNavigate }: { route?: SportRoute; onNavi
       </form>}
       {connection.phase === 'connected' && connection.scope && connection.affiliation && <UnisportIliasConnection
         credential={credential} scope={connection.scope} affiliation={connection.affiliation} />}
-      </>}
-      {connection.phase === 'connected' && connection.scope && connection.affiliation && <div className="space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700">
-        <h2 className="font-semibold">{t('unisport.website_login_title')}</h2>
-        <UnisportWebsiteLogin scope={connection.scope} affiliation={connection.affiliation} />
-      </div>}
     </div>}
     <UnisportCatalogue credential={credential} scope={connection.phase === 'connected' ? connection.scope : null}
       affiliation={connection.affiliation} onOffersLoaded={setCatalogueOffers} view={view} onNavigate={setView}

@@ -1,10 +1,12 @@
 import { useId, useState, type ReactNode } from 'react';
-import { Bell, CalendarDays, CalendarPlus, Clock, ExternalLink, Heart, MapPin, Star, Users } from 'lucide-react';
+import { Bell, CalendarDays, CalendarPlus, Clock, ExternalLink, Heart, MapPin, Users } from 'lucide-react';
 import { t, useLanguage } from '../lib/i18n';
-import { cardOfferType, downloadSportCalendar, instant, offerAvailability, registrationDate, registrationState, skillLevels, sportClock, type UnisportOffer } from '../lib/unisportOffers';
+import { cardOfferType, downloadSportCalendar, hasFreeOfferCost, instant, offerAvailability, registrationDate, registrationState, skillLevels, sportClock, type UnisportOffer } from '../lib/unisportOffers';
+import { AnimatedStar } from './ui/AnimatedStar';
 import { Badge } from './ui/Badge';
 import { Button, IconButton } from './ui/Button';
-import { UnisportBooking } from './UnisportBooking';
+import { FeedbackBanner } from './ui/FeedbackBanner';
+import { UnisportBooking, type InlineBookingResult } from './UnisportBooking';
 import { DialogShell } from './ui/DialogShell';
 import { UnisportAutosignIn } from './UnisportAutosignIn';
 import { ReminderBellIcon } from './ReminderBellIcon';
@@ -22,8 +24,13 @@ export type SessionActions = {
   reminded: boolean;
   toggleFavourite: () => void;
   toggleReminder: () => void;
-  autoSignIn?: { active: boolean; weekly: boolean; toggle: () => void };
+  autoSignIn?: {
+    active: boolean; weekly: boolean;
+    status?: 'scheduled' | 'running' | 'confirmed' | 'waiting_list' | 'skipped' | 'auth_expired' | 'failed';
+    toggle: () => void;
+  };
   onBookingClosed?: () => void;
+  onDialogOpenChange?: (open: boolean) => void;
 };
 
 const actionLink = 'inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-semibold text-teal-800 underline focus-visible:outline-2 focus-visible:outline-teal-500 dark:text-teal-300';
@@ -54,8 +61,9 @@ export function SportFavourite({ label, active, toggle }: { label: string; activ
   </IconButton>;
 }
 
-export function RegistrationAction({ offer, actions, cardAction = false, loginHintId }: {
+export function RegistrationAction({ offer, actions, cardAction = false, loginHintId, onInlineResult }: {
   offer: UnisportOffer; actions: SessionActions; cardAction?: boolean; loginHintId?: string;
+  onInlineResult?: (result: InlineBookingResult | null) => void;
 }) {
   const [reminderOpen, setReminderOpen] = useState(false);
   const language = useLanguage();
@@ -75,9 +83,9 @@ export function RegistrationAction({ offer, actions, cardAction = false, loginHi
     if (cardAction) return <>
       <Button variant="ghost" disabled={offerAvailability(offer).kind === 'full'}
         className="unisport-register-button w-full !rounded-none !px-1 text-slate-600 dark:text-slate-300"
-        aria-haspopup="dialog" onClick={() => setReminderOpen(true)}>{t('unisport.card_register')}</Button>
+        aria-haspopup="dialog" onClick={() => { setReminderOpen(true); actions.onDialogOpenChange?.(true); }}>{t('unisport.card_register')}</Button>
       {reminderOpen && <DialogShell title={t('unisport.card_reminder_title')} size="small" dismissOnBackdrop
-        onRequestClose={() => setReminderOpen(false)}
+        onRequestClose={() => { setReminderOpen(false); actions.onDialogOpenChange?.(false); }}
         description={opening ? t('unisport.registration_opens', { time: opening }) : undefined}>
         <div className={actions.autoSignIn ? 'grid gap-2 sm:grid-cols-2' : 'flex justify-center'}>
           <ReminderBell active={actions.reminded} onToggle={actions.toggleReminder}
@@ -95,11 +103,14 @@ export function RegistrationAction({ offer, actions, cardAction = false, loginHi
   const bookingAllowed = state !== 'cancelled' && (registered ? canCancel : state === 'available' || state === 'check');
   if (bookingAllowed && account.scope && account.affiliation && Number.isFinite(start)) {
     const kind = registered ? 'cancel' : state === 'available' ? 'apply' : 'auto';
-    const quick = kind === 'apply' && offer.offer_type === 'training' && offer.requires_confirmation === false;
+    const quick = !registered && (state === 'available' || state === 'check') && (
+      (cardOfferType(offer) === 'daily' && !offer.outage && (offer.quick_candidate ?? (offer.infos ? hasFreeOfferCost(offer.infos) : true))) ||
+      (offer.offer_type === 'training' && offer.requires_confirmation === false && offer.quick_candidate !== false)
+    );
     return <UnisportBooking key={JSON.stringify([account.scope, account.affiliation, offer.id, offer.begin, registered])}
       credential={account.credential} scope={account.scope} affiliation={account.affiliation}
       offer={offer} offerId={offer.id} begin={offer.begin} kind={kind} quick={quick} cardAction={cardAction}
-      onBookingClosed={actions.onBookingClosed} />;
+      onBookingClosed={actions.onBookingClosed} onDialogOpenChange={actions.onDialogOpenChange} onInlineResult={onInlineResult} />;
   }
   if (bookingAllowed && (!account.scope || !account.affiliation)) {
     if (cardAction) return <Button variant="ghost" aria-disabled="true" aria-describedby={loginHintId}
@@ -125,11 +136,12 @@ function InfoRow({ icon: Icon, children }: { icon: typeof Clock; children: React
   </p>;
 }
 
-export function SportSession({ offer, actions, onDetails, onSport, conflict = false, hideSport = false, details = false }: {
+export function SportSession({ offer, actions, onDetails, onSport, conflict = false, hideSport = false, details = false, children }: {
   offer: UnisportOffer; actions: SessionActions; onDetails?: () => void; onSport?: () => void;
-  conflict?: boolean; hideSport?: boolean; details?: boolean;
+  conflict?: boolean; hideSport?: boolean; details?: boolean; children?: ReactNode;
 }) {
   const language = useLanguage();
+  const [bookingFeedback, setBookingFeedback] = useState<InlineBookingResult | null>(null);
   const tooltip = useId();
   const loginHintId = useId();
   const state = registrationState(offer, actions.now);
@@ -198,18 +210,28 @@ export function SportSession({ offer, actions, onDetails, onSport, conflict = fa
       <p id={loginHintId} className="unisport-login-hint">{t('unisport.booking_login')}</p>}
   </div>;
   const showReminder = !actions.registered && state === 'opening' && instant(offer.opens) > actions.now;
-  const actionBar = <div className="relative z-10 flex min-w-0 divide-x divide-slate-200 border-t border-slate-200 [border-bottom-left-radius:inherit] [border-bottom-right-radius:inherit] dark:divide-slate-700 dark:border-slate-700">
+  const actionBar = <div className={`relative z-10 flex min-w-0 divide-x divide-slate-200 border-t border-slate-200 [border-bottom-left-radius:inherit] [border-bottom-right-radius:inherit] dark:divide-slate-700 dark:border-slate-700 ${details ? 'mt-4! border-b' : ''}`}>
     <div className={showRegistration || showAuto || showReminder ? 'w-11 shrink-0' : 'min-w-11 flex-1'}>
       <Button variant="ghost" title={t('unisport.favourite_named', { name: offer.title })}
         aria-label={t('unisport.favourite_named', { name: offer.title })} aria-pressed={actions.favourite} onClick={actions.toggleFavourite}
-        className={`w-full !rounded-none !px-1 ${actions.favourite ? 'text-amber-700 dark:text-amber-300' : 'text-slate-600 dark:text-slate-300'}`}>
-        <Star size={19} fill={actions.favourite ? 'currentColor' : 'none'} aria-hidden="true" className="motion-safe:transition-transform active:scale-90" />
+        className={`w-full !rounded-none !px-1 transition-colors ${actions.favourite ? 'text-amber-700 dark:text-amber-300' : 'text-slate-600 hover:text-amber-700 focus-visible:text-amber-700 dark:text-slate-300 dark:hover:text-amber-300 dark:focus-visible:text-amber-300'}`}>
+        <AnimatedStar active={actions.favourite} size={19} />
       </Button>
     </div>
     {showReminder && <div className="w-11 shrink-0"><ReminderBell active={actions.reminded} onToggle={actions.toggleReminder} /></div>}
-    {showRegistration && <div className={`unisport-registration-action min-w-11 flex-1 ${details && actionTone === 'registered' ? 'bg-rose-50 dark:bg-rose-950/40' : ''}`}><RegistrationAction offer={offer} actions={actions} cardAction loginHintId={loginHintId} /></div>}
+    {showRegistration && <div className={`unisport-registration-action min-w-11 flex-1 ${details && actionTone === 'registered' ? 'bg-rose-50 dark:bg-rose-950/65' : ''}`}><RegistrationAction offer={offer} actions={actions} cardAction loginHintId={loginHintId} onInlineResult={setBookingFeedback} /></div>}
     {showAuto && actions.autoSignIn && <div className="unisport-auto-action min-w-0 flex-[1.25]"><UnisportAutosignIn {...actions.autoSignIn} /></div>}
   </div>;
+
+  const feedbackBanner = bookingFeedback && (
+    <FeedbackBanner tone={bookingFeedback.tone} message={bookingFeedback.message}
+      actions={bookingFeedback.onCheck && (
+        <Button variant="outline" onClick={bookingFeedback.onCheck} className="min-h-11">
+          {t('unisport.check_booking')}
+        </Button>
+      )}
+      onDismiss={() => setBookingFeedback(null)} className="unisport-banner-in mt-2 !rounded-xl !p-3" />
+  );
 
   if (details) return <div data-registration={actionTone} className="unisport-session space-y-3">
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] items-start gap-x-4 text-sm">
@@ -219,34 +241,39 @@ export function SportSession({ offer, actions, onDetails, onSport, conflict = fa
         {capacity}
       </div>
     </div>
+    {children}
     {actionBar}
+    {feedbackBanner}
   </div>;
 
   const legend = 'unisport-offer-legend absolute -top-px left-2 z-20 max-w-[calc(100%-1rem)] -translate-y-1/2 px-1.5 text-xs font-semibold text-teal-800 dark:text-teal-300';
-  return <article aria-labelledby={tooltip} data-registration={actionTone}
-    className="unisport-session unisport-offer-card relative isolate mt-5 flex min-w-0 flex-col rounded-xl border border-slate-300 dark:border-slate-700">
-    {!hideSport && offer.sport && (onSport
-      ? <SportExploreLink sport={offer.sport} onNavigate={onSport}
-        className={`${legend} min-w-11 underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-teal-500 after:absolute after:-top-2.5 after:-bottom-0.5 after:inset-x-0`} />
-      : <span className={`${legend} truncate`} title={offer.sport}>{offer.sport}</span>)}
-    <div className="flex flex-1 flex-col gap-2 px-3 pb-2 pt-2">
-      <header className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
-        <h3 id={tooltip} className="min-w-0 flex-1 basis-32 break-words text-base font-bold leading-snug">{onDetails
-          ? <button type="button" onClick={onDetails} aria-haspopup="dialog"
-            className="-my-2 min-h-11 w-full cursor-pointer rounded py-2 text-left after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:outline-2 focus-visible:outline-teal-500">{offer.title}</button>
-          : offer.title}</h3>
-        {badges}
-      </header>
-      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,auto)] items-start gap-2 text-sm">
-        {logistics}
-        <div className="justify-self-end">{capacity}</div>
+  return <div className="mt-5 flex w-full min-w-0 max-w-[28rem] flex-col">
+    <article aria-labelledby={tooltip} data-registration={actionTone}
+      className="unisport-session unisport-offer-card relative isolate flex w-full min-w-0 flex-1 flex-col rounded-xl border border-slate-300 dark:border-slate-700">
+      {!hideSport && offer.sport && (onSport
+        ? <SportExploreLink sport={offer.sport} onNavigate={onSport}
+          className={`${legend} min-w-11 underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-teal-500 after:absolute after:-top-2.5 after:-bottom-0.5 after:inset-x-0`} />
+        : <span className={`${legend} truncate`} title={offer.sport}>{offer.sport}</span>)}
+      <div className="flex flex-1 flex-col gap-2 px-3 pb-2 pt-2">
+        <header className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+          <h3 id={tooltip} className="min-w-0 flex-1 basis-32 break-words text-base font-bold leading-snug">{onDetails
+            ? <button type="button" onClick={onDetails} aria-haspopup="dialog"
+              className="-my-2 min-h-11 w-full cursor-pointer rounded py-2 text-left after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:outline-2 focus-visible:outline-teal-500">{offer.title}</button>
+            : offer.title}</h3>
+          {badges}
+        </header>
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,auto)] items-start gap-2 text-sm">
+          {logistics}
+          <div className="justify-self-end">{capacity}</div>
+        </div>
+        {conflict && <div><Badge tone="warning">{t('unisport.timetable_conflict')}</Badge></div>}
+        {!onDetails && offer.url && <div><OfficialSportLink url={offer.url} /></div>}
+        {registration}
       </div>
-      {conflict && <div><Badge tone="warning">{t('unisport.timetable_conflict')}</Badge></div>}
-      {!onDetails && offer.url && <div><OfficialSportLink url={offer.url} /></div>}
-      {registration}
-    </div>
-    {actionBar}
-  </article>;
+      {actionBar}
+    </article>
+    {feedbackBanner}
+  </div>;
 }
 
 function ReminderBell({ active, onToggle, inDialog = false, disabled = false }: {

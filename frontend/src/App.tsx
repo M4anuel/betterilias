@@ -1303,7 +1303,7 @@ export const App: React.FC = () => {
 
         {/* Center Content Area */}
         <div className="flex min-w-0 flex-1 flex-col">
-        <main ref={workspaceRef} className={`@container/workspace min-w-0 flex-1 overflow-y-auto bg-slate-50/50 dark:bg-slate-950/50 ${workspaceWidth < 768 ? 'workspace-compact' : ''}`}>
+        <main ref={workspaceRef} className={`@container/workspace min-w-0 flex-1 overflow-y-auto bg-slate-50/50 dark:bg-slate-950/50 ${workspaceWidth < 768 ? 'workspace-compact' : ''} ${isUnisportOpen && unisportEnabled ? 'unisport-workspace' : ''}`}>
           <WorkspaceWidth.Provider value={workspaceWidth}>
           {isUnisportOpen && unisportEnabled ? <UnisportView route={sportRoute} onNavigate={navigateSportRoute} /> : isRequestsOpen ? <FeatureRequestsView key={requestId || 'board'} initialSuccess={requestSaved} selectedId={requestId} onSelect={navigateRequests} /> : isLandingOpen || isUnisportOpen ? (
             <LandingView
@@ -1348,6 +1348,7 @@ export const App: React.FC = () => {
               selectedSemester={selectedSemester}
               coursesList={allCourses}
               onSelectCourse={handleSelectCourse}
+              onOpenUnisport={unisportEnabled ? () => { void navigateUnisport(); } : undefined}
             />
           ) : (
             <>

@@ -5,7 +5,7 @@ const variants = {
   outline: 'border border-slate-300 hover:bg-slate-100 dark:border-slate-600 dark:hover:bg-slate-800',
   ghost: 'border border-transparent hover:bg-slate-100 dark:hover:bg-slate-800',
   primary: 'border border-teal-800 bg-teal-800 text-white hover:bg-teal-900 dark:border-teal-400 dark:bg-teal-400 dark:text-slate-950 dark:hover:bg-teal-300',
-  danger: 'border border-rose-700 bg-rose-700 text-white hover:bg-rose-800 dark:border-rose-400 dark:bg-rose-400 dark:text-slate-950 dark:hover:bg-rose-300',
+  danger: 'border border-rose-700 bg-rose-700 text-white hover:bg-rose-800 dark:border-rose-500 dark:bg-rose-600 dark:text-white dark:hover:bg-rose-500',
 };
 
 export type ButtonProps = ComponentPropsWithRef<'button'> & {
