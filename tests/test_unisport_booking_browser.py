@@ -134,6 +134,7 @@ def test_native_form_drafts_conditions_pending_and_read_only_recheck(workflow_pa
     control['record'].update(phase='confirmed',provider_status='Registered: waiting list')
     page.get_by_role('button',name=tr['unisport.check_booking'],exact=True).click()
     page.get_by_text(tr['unisport.registration_confirmed'],exact=True).wait_for()
+    assert modal.get_by_role('button', name=tr['unisport.manage_registration'], exact=True).count() == 0
     assert [call[0] for call in control['calls']]==['POST','POST','POST','GET']
     shot(page,f'confirmed-{width}-{height}-{code}-{scheme}')
 

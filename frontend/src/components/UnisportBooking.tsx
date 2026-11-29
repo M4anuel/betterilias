@@ -279,7 +279,7 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
             </fieldset>
           </form>}
           {['uncertain', 'dispatched'].includes(operation.phase) || needsCheck ? <Button loading={busy} onClick={check}>{t('unisport.check_booking')}</Button> : null}
-          {['confirmed', 'rejected', 'expired'].includes(operation.phase) && <Button loading={busy} onClick={() => {
+          {['rejected', 'expired'].includes(operation.phase) && <Button loading={busy} onClick={() => {
             setAnswers({}); setFilenames({}); setAccepted(false);
             void run(() => request(`/offers/${offerId}/booking`, 'POST', { kind, begin }));
           }}>{t('unisport.manage_registration')}</Button>}
