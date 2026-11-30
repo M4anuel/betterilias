@@ -188,6 +188,11 @@ export function registrationState(offer: UnisportOffer, now: number) {
   return 'check';
 }
 
+export function hasActiveRegistration(offer: UnisportOffer, now: number): boolean {
+  const state = registrationState(offer, now);
+  return state === 'available' || state === 'full' || (state === 'check' && Number.isFinite(instant(offer.opens)));
+}
+
 export type SportCalendarEntry = { title: string; start: number; end: number; location?: string; reminder?: boolean; uid?: string };
 export type SyncedSportCalendarEntry = SportCalendarEntry & { key: string };
 export const UNISPORT_CALENDAR_COURSE_ID = 'unisport';

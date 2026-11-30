@@ -166,3 +166,20 @@ def test_public_api_without_login_and_private_account_guards(upstream,monkeypatc
     assert response.status_code==409 and response.headers['X-Unisport-Connection-Changed']=='1'
     response=client.get('/api/unisport/applications',headers={**headers,'X-Unisport-Scope':scope})
     assert response.status_code==409 and 'must-not-escape' not in response.text
+
+
+@pytest.mark.asyncio
+async def test_catalogue_max_age_enforces_five_second_minimum(upstream, monkeypatch):
+    client = TestClient(app)
+    headers = {'X-Unisport-Session': secrets.token_urlsafe(32), 'Accept-Language': 'en'}
+    assert client.get('/api/unisport/catalogue?max_age=4', headers=headers).status_code == 422
+    first = await public.catalogue('en', max_age=5)
+    assert upstream == [('catalogue', 'en')]
+    second = await public.catalogue('en', max_age=5)
+    assert second['fetched_at'] == first['fetched_at'] and upstream == [('catalogue', 'en')]
+    with public.database() as db:
+        db.execute('UPDATE cache SET fetched=? WHERE key=?', (first['fetched_at'] - 6, 'catalogue:en'))
+    third = client.get('/api/unisport/catalogue?max_age=5', headers=headers)
+    assert third.status_code == 200
+    assert third.json()['fetched_at'] > first['fetched_at']
+    assert upstream == [('catalogue', 'en'), ('catalogue', 'en')]

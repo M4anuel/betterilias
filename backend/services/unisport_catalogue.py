@@ -24,6 +24,7 @@ from backend.services.unisport_client import UnisportClient, UnisportReadError
 
 CATALOGUE_TTL = 900
 DETAIL_TTL = 300
+AVAILABILITY_MIN_TTL = 5
 STALE_TTL = 7 * 86400
 MAX_DETAILS = 128
 FORMAT_TAGS = {
@@ -236,14 +237,15 @@ def read(key):
     return None
 
 
-async def cached(key, loader, ttl, refresh):
+async def cached(key, loader, ttl, refresh, max_age=None):
+    effective_ttl = min(ttl, max(AVAILABILITY_MIN_TTL, max_age)) if max_age is not None else ttl
     requested = time.time()
     previous = read(key)
-    if previous and not refresh and requested - previous['fetched_at'] < ttl:
+    if previous and not refresh and requested - previous['fetched_at'] < effective_ttl:
         return {**previous, 'stale': False}
     async with SharedLock('unisport-public:' + key, timeout=55).async_():
         current = read(key)
-        if current and (current['fetched_at'] >= requested or (not refresh and time.time() - current['fetched_at'] < ttl)):
+        if current and (current['fetched_at'] >= requested or (not refresh and time.time() - current['fetched_at'] < effective_ttl)):
             return {**current, 'stale': False}
         try:
             async with asyncio.timeout(50):
@@ -260,7 +262,7 @@ async def cached(key, loader, ttl, refresh):
         return {**data, 'fetched_at': fetched, 'stale': False}
 
 
-async def catalogue(locale, *, refresh=False):
+async def catalogue(locale, *, refresh=False, max_age=None):
     async def load():
         async with UnisportClient() as client:
             rows = await client.catalogue(locale)
@@ -270,7 +272,7 @@ async def catalogue(locale, *, refresh=False):
             offers.setdefault(offer['id'], offer)
         items = list(offers.values())
         return {'items': items, 'sports': sorted({item['sport'] for item in items if item['sport']}, key=str.casefold)}
-    return await cached('catalogue:' + locale, load, CATALOGUE_TTL, refresh)
+    return await cached('catalogue:' + locale, load, CATALOGUE_TTL, refresh, max_age=max_age)
 
 
 async def offer(offer_id, locale, *, refresh=False):

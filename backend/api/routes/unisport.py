@@ -7,7 +7,7 @@ import time
 import httpx
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, Path
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, Field, SecretStr
 
 from backend.config import settings
@@ -255,9 +255,9 @@ async def connect_ilias(owner: Owner, x_unisport_scope: Scope, x_unisport_affili
 
 
 @router.get('/catalogue')
-async def catalogue(owner: Owner, refresh: bool = False):
+async def catalogue(owner: Owner, refresh: bool = False, max_age: Annotated[int | None, Query(ge=5, le=900)] = None):
     try:
-        return await public.catalogue(locale(), refresh=refresh)
+        return await public.catalogue(locale(), refresh=refresh, max_age=max_age)
     except UnisportReadError:
         raise HTTPException(502, t('unisport.read_failed')) from None
 

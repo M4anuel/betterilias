@@ -4,7 +4,7 @@ import { t, useLanguage } from '../lib/i18n';
 import { unisportFetch } from '../lib/unisport';
 import { CATALOGUE_TTL, OFFER_TTL, fresh, readPrivate, writePrivate } from '../lib/unisportCache';
 import {
-  applicationEnd, applicationStart, cardOfferType, cardOfferTypes, changeDay, instant, isWeeklyOffer, occurrenceKey, registrationState,
+  applicationEnd, applicationStart, cardOfferType, cardOfferTypes, changeDay, hasActiveRegistration, instant, isWeeklyOffer, occurrenceKey, registrationState,
   sportCategories, sportCategory, sportClock, sportDay, sportDayLabel, unisportDate,
   type SportSelection, type SportView, type UnisportApplication, type UnisportCatalogue as Catalogue, type UnisportOffer,
 } from '../lib/unisportOffers';
@@ -36,7 +36,22 @@ type Preferences = { sports: FavouriteSport[]; offers: number[]; reminders: Remi
 const emptyPreferences: Preferences = { sports: [], offers: [], reminders: [], autoSignIn: [] };
 const noOffers: UnisportOffer[] = [];
 const explorePageSize = 24;
+const ACTIVE_REGISTRATION_RELOAD_MS = 5_000;
+const ACTIVE_REGISTRATION_POLL_MS = 30_000;
+const SPACES_CHECKED_STORAGE_KEY = 'betterilias_unisport_spaces_checked_at';
 const panel = 'min-w-0 space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700';
+
+function readLastSpacesAttempt(): number {
+  try {
+    const raw = Number(sessionStorage.getItem(SPACES_CHECKED_STORAGE_KEY) || '0');
+    return Number.isFinite(raw) ? raw : 0;
+  } catch { return 0; }
+}
+
+function recordSpacesAttempt(timestamp = Date.now()) {
+  try { sessionStorage.setItem(SPACES_CHECKED_STORAGE_KEY, String(timestamp)); }
+  catch { /* Session storage may be disabled. */ }
+}
 
 function readPreferences(key: string): Preferences {
   try {
@@ -132,9 +147,9 @@ function OpeningCountdown({ opens }: { opens: number }) {
   })}</span></Badge>;
 }
 
-function OfferDetail({ offer, credential, actions, onSport, onClose, logged }: {
+function OfferDetail({ offer, credential, actions, onSport, onClose, logged, catalogueFetchedAt }: {
   offer: UnisportOffer; credential: string; actions: (offer: UnisportOffer) => SessionActions;
-  onSport: (sport: string) => void; onClose?: () => void; logged?: boolean;
+  onSport: (sport: string) => void; onClose?: () => void; logged?: boolean; catalogueFetchedAt?: number;
 }) {
   const language = useLanguage();
   const [subDialogOpen, setSubDialogOpen] = useState(false);
@@ -154,7 +169,10 @@ function OfferDetail({ offer, credential, actions, onSport, onClose, logged }: {
   // The provider may advance to a new week while an earlier occurrence is
   // selected. Keep the occurrence and its booking actions tied to the card.
   const start = instant(offer.begin);
-  const displayed = fetched && (!Number.isFinite(start) || instant(fetched.begin) === start) ? fetched : offer;
+  const base = fetched && (!Number.isFinite(start) || instant(fetched.begin) === start) ? fetched : offer;
+  const displayed = fetched && catalogueFetchedAt && detail.data && catalogueFetchedAt > detail.data.fetched_at
+    ? { ...base, free_places: offer.free_places, registration_state: offer.registration_state, cancelled: offer.cancelled }
+    : base;
   const information = fetched ?? offer;
   const sport = displayed.sport || offer.sport;
   const sportLink = t('unisport.about_sport');
@@ -252,6 +270,34 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
   const currentBookmarks = bookmarks?.key === bookmarksKey ? bookmarks.items : null;
 
   useEffect(() => onOffersLoaded?.(offers), [offers, onOffersLoaded]);
+  const hasActiveRegistrations = useMemo(() => offers.some(offer => hasActiveRegistration(offer, now)), [offers, now]);
+  const lastSpacesAttempt = useRef(readLastSpacesAttempt());
+  useEffect(() => {
+    if (!catalogue.data || catalogue.loading || !hasActiveRegistrations) return;
+    const check = () => {
+      const checkedAt = Date.now();
+      lastSpacesAttempt.current = checkedAt;
+      recordSpacesAttempt(checkedAt);
+      catalogue.refreshIfOlderThan(ACTIVE_REGISTRATION_RELOAD_MS / 1000);
+    };
+    const lastChecked = Math.max(catalogue.data.fetched_at * 1000, lastSpacesAttempt.current);
+    const age = Date.now() - lastChecked;
+    if (age >= ACTIVE_REGISTRATION_RELOAD_MS && document.visibilityState !== 'hidden') {
+      check();
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (document.visibilityState !== 'hidden') check();
+    }, Math.max(ACTIVE_REGISTRATION_RELOAD_MS, ACTIVE_REGISTRATION_POLL_MS - Math.max(0, age)));
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastChecked >= ACTIVE_REGISTRATION_POLL_MS) check();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [catalogue.data, catalogue.loading, hasActiveRegistrations]);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 15_000);
     return () => window.clearInterval(timer);
@@ -804,7 +850,8 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
       </section>}
     </div>}
     {detailOffer && <OfferDetail offer={scheduled.find(offer => offer.id === detailOffer.offer.id && offer.begin === detailOffer.offer.begin) ?? detailOffer.offer}
-      logged={detailOffer.logged} credential={credential} actions={actions} onSport={openSport} onClose={() => {
+      logged={detailOffer.logged} credential={credential} actions={actions} onSport={openSport}
+      catalogueFetchedAt={catalogue.data?.fetched_at} onClose={() => {
         if (!navigationGuard.hasPendingOperations()) setDetailOffer(null);
       }} />}
   </div>;
