@@ -20,8 +20,7 @@ const views = [
 ] as const;
 
 /** UniSport owns its capability, loading/error state and explicit affiliation draft. */
-export function UnisportView({ route, onNavigate }: { route?: SportRoute; onNavigate?: (route: SportRoute) => void }) {
-  const legacyLogin = new URLSearchParams(location.search).has('legacy-unisport-login');
+export function UnisportView({ route, onNavigate, showLogin = route?.showLogin ?? false }: { route?: SportRoute; onNavigate?: (route: SportRoute) => void; showLogin?: boolean }) {
   const language = useLanguage();
   const [localRoute, setLocalRoute] = useState<SportRoute>({ view: 'overview' });
   const { view, selection } = route ?? localRoute;
@@ -118,7 +117,7 @@ export function UnisportView({ route, onNavigate }: { route?: SportRoute; onNavi
     if (!mounted.current || sequence !== generation.current) return;
     setConnection(next);
     if (next.phase === 'connected') {
-      if (legacyLogin) {
+      if (showLogin) {
         const result = await unisportFetch<{ affiliations: string[] }>('/affiliations', credential);
         if (!mounted.current || sequence !== generation.current) return;
         setChoices(result.affiliations);
@@ -150,7 +149,7 @@ export function UnisportView({ route, onNavigate }: { route?: SportRoute; onNavi
     const changed = () => { void run(sequence => refresh(sequence)); };
     window.addEventListener('unisport-connection-changed', changed);
     return () => { mounted.current = false; ++generation.current; window.removeEventListener('message', listener); window.removeEventListener('unisport-connection-changed', changed); };
-  }, [credential, language, legacyLogin]);
+  }, [credential, language, showLogin]);
 
   useEffect(() => {
     if (!waiting) return;
@@ -271,7 +270,7 @@ export function UnisportView({ route, onNavigate }: { route?: SportRoute; onNavi
     {error && <ErrorNotice message={error} connectionInline onRetry={() => void run(sequence => refresh(sequence))} retryDisabled={busy} />}
     {cancelNotice && <FeedbackBanner tone="success" message={cancelNotice}
       onDismiss={() => setCancelNotice(null)} className="unisport-banner-in !rounded-xl !p-3" />}
-    {legacyLogin && <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+    {showLogin && <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
       <p role="status" className="flex items-center gap-2 font-semibold">
         {(waiting || busy) && <LoaderCircle size={18} aria-hidden="true" className="shrink-0 animate-spin motion-reduce:animate-none" />}
         {t(waiting ? 'unisport.waiting' : connection.phase === 'connected' ? 'unisport.connected' : 'unisport.disconnected')}

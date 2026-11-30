@@ -34,16 +34,15 @@ def mount(page, connected=False, legacy=True):
             data = dict(state)
         route.fulfill(content_type='application/json', body=json.dumps(data))
     page.route('**/api/unisport/**', api)
-    if legacy:page.evaluate("history.replaceState(null,'','?legacy-unisport-login=1')")
-    page.evaluate('''async()=>{
+    page.evaluate('''async showLogin=>{
       localStorage.setItem('betterilias_session_id','must-not-be-forwarded');
       window.addEventListener('message',event=>{
         if(event.source===window&&['UNISPORT_PING','UNISPORT_START'].includes(event.data?.type)){
           postMessage({type:'UNISPORT_REPLY',requestId:event.data.requestId,success:!window.failCompanion},location.origin);
         }
       });
-      const {UnisportView}=await import('/src/components/UnisportView.tsx');mountAudit(UnisportView,{});
-    }''')
+      const {UnisportView}=await import('/src/components/UnisportView.tsx');mountAudit(UnisportView,{showLogin});
+    }''', legacy)
     return state, writes
 
 
@@ -117,10 +116,20 @@ def test_app_navigation_and_history_without_ilias_login(workflow_page, width):
       const {api}=await import('/src/lib/api.ts');
       api.getAuthStatus=async()=>({authenticated:false,cookies_present:false});
       api.getSemesters=async semester=>({semester:semester||'HS2026',active_semester:semester||'HS2026',available_semesters:['HS2026','FS2026'],courses:[],grouped_by_category:{}});
-      history.replaceState(null,'','?view=unisport&semester=HS2026');
+      history.replaceState(null,'','?view=unisport&semester=HS2026&legacy-unisport-login=1');
       const {App}=await import('/src/App.tsx');mountAudit(App,{});
     }''')
     page.get_by_role('heading',name=tr['unisport.title'],exact=True).wait_for()
+    connect = page.get_by_role('button', name=tr['unisport.connect'], exact=True)
+    connect.wait_for()
+    assert urlsplit(page.url).query == 'view=unisport&legacy-unisport-login=1'
+    sports = page.get_by_role('navigation', name=tr['unisport.title'])
+    sports.get_by_role('button', name=tr['unisport.explore'], exact=True).click()
+    connect.wait_for()
+    assert urlsplit(page.url).query == 'view=unisport&legacy-unisport-login=1&sportView=explore'
+    page.go_back()
+    connect.wait_for()
+    assert urlsplit(page.url).query == 'view=unisport&legacy-unisport-login=1'
     assert page.locator('dialog[open]').count()==0
     if width<768: page.get_by_role('button',name=tr['Sidebar umschalten'],exact=True).click()
     nav=page.get_by_role('button',name=tr['unisport.title'],exact=True)
@@ -130,9 +139,10 @@ def test_app_navigation_and_history_without_ilias_login(workflow_page, width):
     if width<768: page.get_by_role('button',name=tr['Sidebar umschalten'],exact=True).click()
     page.get_by_role('button',name=tr['unisport.title'],exact=True).click()
     page.get_by_role('heading',name=tr['unisport.title'],exact=True).wait_for()
+    assert urlsplit(page.url).query == 'view=unisport'
+    assert connect.count() == 0
     page.go_back(); page.wait_for_function('!location.search.includes("view=unisport")')
     page.go_forward(); page.get_by_role('heading',name=tr['unisport.title'],exact=True).wait_for()
-    sports = page.get_by_role('navigation', name=tr['unisport.title'])
     sports.get_by_role('button', name=tr['unisport.explore'], exact=True).click()
     page.get_by_role('button', name='Ball sports', exact=True).click()
     page.get_by_role('heading', name='Ball sports', exact=True).wait_for()

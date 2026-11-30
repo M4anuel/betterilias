@@ -62,8 +62,8 @@ export function stateToUrl(state: NavigationState): string {
   const params = new URLSearchParams();
   if (state.isUnisportOpen) {
     params.set('view', 'unisport');
-    if (state.semester) params.set('semester', state.semester);
     const route = state.sportRoute;
+    if (route?.showLogin) params.set('legacy-unisport-login', '1');
     if (route && route.view !== 'overview') params.set('sportView', route.view);
     if (route?.view === 'explore' && route.selection) {
       params.set('sport', route.selection.sport);
@@ -1243,9 +1243,10 @@ export const App: React.FC = () => {
     const state: NavigationState = { semester: selectedSemester, courseId: null, containerId: null, exerciseId: null, isUnisportOpen: true };
     pushAppHistory(state, '', stateToUrl(state)); setMobileNavigationOpen(false);
   };
-  const navigateSportRoute = (sportRoute: SportRoute) => {
-    setSportRoute(sportRoute);
-    const state: NavigationState = { semester: selectedSemester, courseId: null, containerId: null, exerciseId: null, isUnisportOpen: true, sportRoute };
+  const navigateSportRoute = (route: SportRoute) => {
+    const nextRoute = { ...route, showLogin: sportRoute.showLogin };
+    setSportRoute(nextRoute);
+    const state: NavigationState = { semester: selectedSemester, courseId: null, containerId: null, exerciseId: null, isUnisportOpen: true, sportRoute: nextRoute };
     pushAppHistory(state, '', stateToUrl(state));
   };
   const sidebar = <Sidebar
