@@ -1,3 +1,5 @@
+import { emitCustomizationChanged } from './syncEvents';
+
 export interface VideoProgress {
   position: number;
   duration: number | null;
@@ -36,5 +38,17 @@ export function readVideoProgress(sourceUrl: string, sessionId: string | null): 
 export function writeVideoProgress(sourceUrl: string, sessionId: string | null, value: VideoProgress) {
   const key = videoProgressKey(sourceUrl, sessionId);
   if (!key || !Number.isFinite(value.position) || value.position < 0) return;
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Playback still works when storage is unavailable. */ }
+  try {
+    const serialized = JSON.stringify(value);
+    localStorage.setItem(key, serialized);
+    const params = new URL(sourceUrl, 'https://ilias.unibe.ch').searchParams;
+    const episode = params.get('eid');
+    const series = params.get('ref_id');
+    if (episode && series) {
+      emitCustomizationChanged(
+        `betterilias_video_progress_sync_${encodeURIComponent(series)}_${encodeURIComponent(episode)}`,
+        serialized,
+      );
+    }
+  } catch { /* Playback still works when storage is unavailable. */ }
 }

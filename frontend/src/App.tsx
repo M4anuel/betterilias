@@ -19,6 +19,7 @@ import { CourseMembershipModal } from './components/CourseMembershipModal';
 import { NicknameModal } from './components/NicknameModal';
 import { ExtensionInfoModal } from './components/ExtensionInfoModal';
 import { ConfirmModal } from './components/ConfirmModal';
+import { CustomizationSyncDialog } from './components/CustomizationSyncDialog';
 import { DownloadProgressBar } from './components/DownloadProgressBar';
 import { NotificationToast, ChangeNotification } from './components/NotificationToast';
 import {
@@ -31,6 +32,7 @@ import {
 } from './types';
 import { api } from './lib/api';
 import { cache, MATERIALS_CACHE_PREFIX } from './lib/cache';
+import { customizationSync, CUSTOMIZATIONS_SYNCED_EVENT } from './lib/customizationSync';
 import { CourseAssignmentTarget, upsertCourseTreeContainer } from './lib/courseTree';
 import { useMobileViewport } from './lib/useMobileViewport';
 import { theme } from './lib/theme';
@@ -320,10 +322,24 @@ export const App: React.FC = () => {
     const reqId = ++authRequestSeq.current;
     try {
       const status = await api.getAuthStatus();
-      if (reqId === authRequestSeq.current) setAuthStatus(status);
+      if (reqId === authRequestSeq.current) {
+        setAuthStatus(status);
+        customizationSync.setAuthenticated(Boolean(status.authenticated));
+        if (status.authenticated) {
+          void customizationSync.syncFromServer();
+        }
+      }
     } catch (e) {
       console.warn('Auth check failed', e);
     }
+  }, []);
+
+  useEffect(() => {
+    const onSynced = () => {
+      setNicknamesVersion((v) => v + 1);
+    };
+    window.addEventListener(CUSTOMIZATIONS_SYNCED_EVENT, onSynced);
+    return () => window.removeEventListener(CUSTOMIZATIONS_SYNCED_EVENT, onSynced);
   }, []);
 
   // --- Fetch Semester Courses with SWR and Race-Condition Protection ---
@@ -1327,6 +1343,9 @@ export const App: React.FC = () => {
 
       {/* Global Confirmation & Alert Dialog */}
       <ConfirmModal />
+
+      {/* Cross-Device Customization Sync Prompt */}
+      <CustomizationSyncDialog />
     </div></SidebarPinsProvider>
   );
 };

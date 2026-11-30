@@ -2,6 +2,7 @@ import { ErrorNotice } from './ErrorNotice';
 import { useConnectionRetry } from '../lib/connection';
 import { SyncIndicator } from './SyncIndicator';
 import { SyncRefreshControl } from './SyncRefreshControl';
+import { customizationSync } from '../lib/customizationSync';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Calendar as CalendarIcon,
@@ -1203,6 +1204,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       cache.setCachedCalendar('ALL', updated);
       cache.clearScheduleRuleDraft(ruleCourseId, editingRule?.id || null);
       setIsRuleModalOpen(false);
+      customizationSync.promptIfUnset();
     } catch (err: any) {
       setErrorMsg(err?.message || t('calendar.rule.save_failed'));
     } finally {

@@ -42,7 +42,7 @@ import { navigationGuard } from './navigationGuard';
 import { considerDiagnosticResponse, clientDiagnostic } from './diagnosticReports';
 
 
-const API_BASE = '/api';
+export const API_BASE = '/api';
 class ResponseFailure extends Error {}
 let requestSequence = 0;
 let lastAuthEvidence = 0;

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { emitCustomizationChanged } from './syncEvents';
 import en from '../../../locales/en.json';
 import languageDefinitions from '../../../locales/languages.json';
 import { translate, resolveLanguage } from '../../../locales/runtime.mjs';
@@ -77,7 +78,10 @@ export function generatedTitle(item: { title?: string; title_key?: string; title
 }
 export function setLanguage(value: string): void {
   language = resolveLanguage(value, languages);
-  try { localStorage.setItem(STORAGE_KEY, language); } catch { /* Keep the in-memory preference. */ }
+  try {
+    localStorage.setItem(STORAGE_KEY, language);
+    emitCustomizationChanged(STORAGE_KEY, language);
+  } catch { /* Keep the in-memory preference. */ }
   document.documentElement.lang = language;
   for (const listener of listeners) listener();
 }

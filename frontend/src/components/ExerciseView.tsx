@@ -5,6 +5,7 @@ import { courseHref } from '../lib/sidebarPins';
 import { SyncIndicator } from './SyncIndicator';
 import { SyncRefreshControl } from './SyncRefreshControl';
 import { t, useLanguage, assignmentStatusText } from '../lib/i18n';
+import { emitCustomizationChanged } from '../lib/syncEvents';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Layers,
@@ -276,12 +277,15 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
   const handleSetSubmissionFilter = (val: 'all' | 'submitted' | 'not_submitted') => {
     setTaSubmissionFilter(val);
     localStorage.setItem('ilias_ta_filter_submission', val);
+    emitCustomizationChanged('ilias_ta_filter_submission', val);
   };
 
   const handleToggleGradeFilter = (gradeVal: string) => {
     setTaGradeFilter((prev) => {
       const next = prev.includes(gradeVal) ? prev.filter((g) => g !== gradeVal) : [...prev, gradeVal];
-      localStorage.setItem('ilias_ta_filter_grade', JSON.stringify(next));
+      const serialized = JSON.stringify(next);
+      localStorage.setItem('ilias_ta_filter_grade', serialized);
+      emitCustomizationChanged('ilias_ta_filter_grade', serialized);
       return next;
     });
   };
@@ -296,10 +300,13 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
       handleSetSubmissionFilter('all');
       setTaGradeFilter([]);
       localStorage.setItem('ilias_ta_filter_grade', JSON.stringify([]));
+      emitCustomizationChanged('ilias_ta_filter_grade', JSON.stringify([]));
     } else {
       handleSetSubmissionFilter(qf.submissionStatus);
       setTaGradeFilter(qf.gradeStatus);
-      localStorage.setItem('ilias_ta_filter_grade', JSON.stringify(qf.gradeStatus));
+      const serialized = JSON.stringify(qf.gradeStatus);
+      localStorage.setItem('ilias_ta_filter_grade', serialized);
+      emitCustomizationChanged('ilias_ta_filter_grade', serialized);
     }
   };
 
@@ -310,7 +317,9 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
     };
     setQuickFilters((prev) => {
       const updated = [...prev, item];
-      localStorage.setItem('ilias_ta_quick_filters', JSON.stringify(updated));
+      const serialized = JSON.stringify(updated);
+      localStorage.setItem('ilias_ta_quick_filters', serialized);
+      emitCustomizationChanged('ilias_ta_quick_filters', serialized);
       return updated;
     });
   };
@@ -318,7 +327,9 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
   const handleDeleteQuickFilter = (id: string) => {
     setQuickFilters((prev) => {
       const updated = prev.filter((q) => q.id !== id);
-      localStorage.setItem('ilias_ta_quick_filters', JSON.stringify(updated));
+      const serialized = JSON.stringify(updated);
+      localStorage.setItem('ilias_ta_quick_filters', serialized);
+      emitCustomizationChanged('ilias_ta_quick_filters', serialized);
       return updated;
     });
   };
@@ -385,7 +396,9 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
   const toggleShowMarksInOverview = () => {
     const next = !showMarksInOverview;
     setShowMarksInOverview(next);
-    localStorage.setItem(`ilias_ta_show_marks_${courseRefId}`, String(next));
+    const key = `ilias_ta_show_marks_${courseRefId}`;
+    localStorage.setItem(key, String(next));
+    emitCustomizationChanged(key, String(next));
   };
 
   const [evalModeInOverview, setEvalModeInOverview] = useState<'statement' | 'file' | 'email'>(() => {
@@ -395,7 +408,9 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
 
   const handleSetEvalMode = (mode: 'statement' | 'file' | 'email') => {
     setEvalModeInOverview(mode);
-    localStorage.setItem(`ilias_ta_eval_mode_${courseRefId}`, mode);
+    const key = `ilias_ta_eval_mode_${courseRefId}`;
+    localStorage.setItem(key, mode);
+    emitCustomizationChanged(key, mode);
   };
 
   // Sub-tab selection inside each card ('feedback' vs 'notice')

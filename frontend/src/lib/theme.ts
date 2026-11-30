@@ -1,4 +1,6 @@
 import { t } from './i18n';
+import { emitCustomizationChanged } from './syncEvents';
+
 export type ThemeMode = 'light' | 'dark' | 'system';
 
 export interface AccentPreset {
@@ -60,6 +62,7 @@ export const theme = {
   setThemeMode(mode: ThemeMode) {
     try {
       localStorage.setItem(THEME_MODE_KEY, mode);
+      emitCustomizationChanged(THEME_MODE_KEY, mode);
     } catch {}
     this.applyTheme();
   },
@@ -77,6 +80,7 @@ export const theme = {
   setAccentColor(color: string) {
     try {
       localStorage.setItem(ACCENT_COLOR_KEY, color);
+      emitCustomizationChanged(ACCENT_COLOR_KEY, color);
     } catch {}
     this.applyTheme();
   },

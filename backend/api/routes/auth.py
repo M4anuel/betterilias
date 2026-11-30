@@ -100,10 +100,20 @@ async def sync_extension_cookies(payload: ExtensionSyncInput, response: Response
         def load_metadata(self):
             return metadata
 
-    is_valid, user_or_msg = await IncomingSession(sid).verify_session()
+    incoming = IncomingSession(sid)
+    is_valid, user_or_msg = await incoming.verify_session()
     if is_valid:
-        previous_user = SessionManager(sid).load_metadata().get('user_name')
-        if previous_user and previous_user != user_or_msg:
+        identity = await incoming.resolve_user_identity()
+        new_key = identity.get('user_key')
+        if identity.get('display_name'):
+            user_or_msg = identity['display_name']
+        if new_key:
+            metadata['user_key'] = new_key
+
+        previous_meta = SessionManager(sid).load_metadata()
+        previous_key = previous_meta.get('user_key')
+        previous_user = previous_meta.get('user_name')
+        if (previous_key and new_key and previous_key != new_key) or (previous_user and previous_user != user_or_msg):
             sid = SessionManager.generate_session_id()
         metadata['user_name'] = user_or_msg
         SessionManager(sid).save_cookies(cookies, metadata=metadata)
@@ -112,6 +122,7 @@ async def sync_extension_cookies(payload: ExtensionSyncInput, response: Response
             calendar_service.migrate_tenant_state(payload.session_id, sid)
     return ExtensionSyncResponse(success=True, authenticated=is_valid,
         session_id=sid, user_name=user_or_msg if is_valid else None,
+        user_key=metadata.get('user_key') if is_valid else None,
         message=t('Erfolgreich mit ILIAS synchronisiert') if is_valid else t('auth.session_required'))
 
 
