@@ -270,6 +270,15 @@ export function UnisportView({ route, onNavigate, showLogin = route?.showLogin ?
     {error && <ErrorNotice message={error} connectionInline onRetry={() => void run(sequence => refresh(sequence))} retryDisabled={busy} />}
     {cancelNotice && <FeedbackBanner tone="success" message={cancelNotice}
       onDismiss={() => setCancelNotice(null)} className="unisport-banner-in !rounded-xl !p-3" />}
+    {!showLogin && !busy && !error && connection.phase === 'disconnected' && (
+      <a href="?view=unisport&legacy-unisport-login=1" onClick={event => {
+        if (!onNavigate || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        navigate({ view: 'overview', showLogin: true });
+      }} className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-teal-800 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-500 dark:text-teal-300">
+        {t('unisport.sign_in_only')}
+      </a>
+    )}
     {(showAccount || (showLogin && connection.phase !== 'connected')) && <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
       <p role="status" className="flex items-center gap-2 font-semibold">
         {(waiting || busy) && <LoaderCircle size={18} aria-hidden="true" className="shrink-0 animate-spin motion-reduce:animate-none" />}

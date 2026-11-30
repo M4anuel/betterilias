@@ -1244,7 +1244,7 @@ export const App: React.FC = () => {
     pushAppHistory(state, '', stateToUrl(state)); setMobileNavigationOpen(false);
   };
   const navigateSportRoute = (route: SportRoute) => {
-    const nextRoute = { ...route, showLogin: sportRoute.showLogin };
+    const nextRoute = { ...route, showLogin: route.showLogin ?? sportRoute.showLogin };
     setSportRoute(nextRoute);
     const state: NavigationState = { semester: selectedSemester, courseId: null, containerId: null, exerciseId: null, isUnisportOpen: true, sportRoute: nextRoute };
     pushAppHistory(state, '', stateToUrl(state));

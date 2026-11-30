@@ -67,6 +67,7 @@ def test_affiliation_explicit_save_registrations_disconnect(workflow_page, width
     page = workflow_page; page.set_viewport_size({'width':width,'height':height}); tr = language(page,code,scheme)
     state, writes = mount(page, connected=True, legacy=False)
     page.get_by_text(tr['unisport.only_connected'], exact=True).wait_for()
+    assert page.get_by_role('link', name=tr['unisport.sign_in_only']).count() == 0
     help_toggle = page.get_by_text(tr['unisport.ilias_help'], exact=True)
     help_text = page.get_by_text(tr['unisport.ilias_help_text'], exact=True)
     help_toggle.click()
@@ -91,6 +92,7 @@ def test_affiliation_explicit_save_registrations_disconnect(workflow_page, width
     shot(page,f'registrations-{width}-{height}-{code}-{scheme}')
     page.get_by_role('button',name=tr['unisport.disconnect'],exact=True).click()
     page.get_by_text(tr['unisport.only_connected'],exact=True).wait_for(state='hidden')
+    page.get_by_role('link', name=tr['unisport.sign_in_only']).wait_for()
     assert page.get_by_role('table', name=tr['unisport.applications']).count() == 0
 
 
@@ -151,6 +153,15 @@ def test_app_navigation_and_history_without_ilias_login(workflow_page, width):
     page.get_by_role('heading',name=tr['unisport.title'],exact=True).wait_for()
     assert urlsplit(page.url).query == 'view=unisport'
     assert connect.count() == 0
+    sign_in = page.get_by_role('link', name=tr['unisport.sign_in_only'], exact=True)
+    assert sign_in.get_attribute('href') == '?view=unisport&legacy-unisport-login=1'
+    sign_in.focus()
+    page.keyboard.press('Enter')
+    connect.wait_for()
+    assert urlsplit(page.url).query == 'view=unisport&legacy-unisport-login=1'
+    assert sign_in.count() == 0
+    page.go_back()
+    sign_in.wait_for()
     page.go_back(); page.wait_for_function('!location.search.includes("view=unisport")')
     page.go_forward(); page.get_by_role('heading',name=tr['unisport.title'],exact=True).wait_for()
     sports.get_by_role('button', name=tr['unisport.explore'], exact=True).click()

@@ -2357,6 +2357,7 @@
   "unisport.prototype": "UniSport prototype: independent SWITCH login, cached offers, registration and cancellation.",
   "unisport.login_hint": "Sign-in opens SWITCH in a separate tab. Use the BetterIlias Companion for Chrome or Firefox with matching server settings.",
   "unisport.only_connected": "Signed in to UniSport only",
+  "unisport.sign_in_only": "Sign in to UniSport only",
   "unisport.ilias_help": "How do I connect ILIAS too?",
   "unisport.ilias_help_text": "Open the BetterIlias Companion in your browser toolbar and connect your ILIAS account there.",
   "unisport.disabled": "The UniSport prototype is not available on this server yet.",
