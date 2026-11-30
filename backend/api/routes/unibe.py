@@ -45,7 +45,7 @@ def start(request: Request, owner: Owner):
 
 @router.post('/complete')
 async def complete(payload: unisport.Callback, owner: Owner):
-    return await unisport.complete(payload, owner)
+    return await unisport.finish_login(payload, owner, unisport_only=False)
 
 
 @router.get('/connection')

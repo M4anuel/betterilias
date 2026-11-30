@@ -15,6 +15,8 @@ pytestmark = pytest.mark.skipif(os.environ.get('BETTERILIAS_BROWSER_TESTS') != '
 
 def mount(page, connected=False, legacy=True):
     state = {'phase': 'connected' if connected else 'disconnected', 'affiliation': None, 'scope': 'a' * 64 if connected else None}
+    if connected:
+        state['unisport_only'] = True
     writes = []
     def api(route):
         request = route.request; path = urlsplit(request.url).path
@@ -34,16 +36,15 @@ def mount(page, connected=False, legacy=True):
             data = dict(state)
         route.fulfill(content_type='application/json', body=json.dumps(data))
     page.route('**/api/unisport/**', api)
-    if legacy:page.evaluate("history.replaceState(null,'','?legacy-unisport-login=1')")
-    page.evaluate('''async()=>{
+    page.evaluate('''async showLogin=>{
       localStorage.setItem('betterilias_session_id','must-not-be-forwarded');
       window.addEventListener('message',event=>{
         if(event.source===window&&['UNISPORT_PING','UNISPORT_START'].includes(event.data?.type)){
           postMessage({type:'UNISPORT_REPLY',requestId:event.data.requestId,success:!window.failCompanion},location.origin);
         }
       });
-      const {UnisportView}=await import('/src/components/UnisportView.tsx');mountAudit(UnisportView,{});
-    }''')
+      const {UnisportView}=await import('/src/components/UnisportView.tsx');mountAudit(UnisportView,{showLogin});
+    }''', legacy)
     return state, writes
 
 
@@ -64,11 +65,29 @@ def wait_routes(page, routes, count):
 @pytest.mark.parametrize('code,scheme', [('en','light'),('de','dark'),('en','dark'),('de','light')])
 def test_affiliation_explicit_save_registrations_disconnect(workflow_page, width, height, code, scheme):
     page = workflow_page; page.set_viewport_size({'width':width,'height':height}); tr = language(page,code,scheme)
-    state, writes = mount(page, connected=True)
+    state, writes = mount(page, connected=True, legacy=False)
+    page.get_by_text(tr['unisport.only_connected'], exact=True).wait_for()
+    assert page.get_by_role('link', name=tr['unisport.sign_in_only']).count() == 0
+    help_toggle = page.get_by_text(tr['unisport.ilias_help'], exact=True)
+    help_text = page.get_by_text(tr['unisport.ilias_help_text'], exact=True)
+    help_toggle.click()
+    assert help_text.is_visible()
+    help_toggle.focus()
+    page.keyboard.press('Enter')
+    assert not help_text.is_visible()
     select = page.get_by_label(tr['unisport.affiliation'], exact=True)
     select.wait_for()
     page.get_by_role('button', name=tr['unisport.save_affiliation'],exact=True).wait_for(state='visible')
     page.wait_for_function('document.querySelector("select").options.length===3')
+    if width == 1280:
+        row = [page.get_by_text(tr['unisport.only_connected'], exact=True), select,
+               page.get_by_role('button', name=tr['unisport.save_affiliation'], exact=True),
+               page.get_by_role('button', name=tr['unisport.disconnect'], exact=True)]
+        boxes = [item.bounding_box() for item in row]
+        centers = [box['y'] + box['height'] / 2 for box in boxes]
+        assert max(centers) - min(centers) <= 4
+        assert boxes[1]['width'] <= 208
+        assert help_toggle.bounding_box()['y'] >= max(box['y'] + box['height'] for box in boxes)
     select.select_option('student@example.edu')
     assert writes == []
     page.set_viewport_size({'width':1280 if width<768 else 390,'height':844})
@@ -81,7 +100,8 @@ def test_affiliation_explicit_save_registrations_disconnect(workflow_page, width
     assert state['affiliation'] == 'student@example.edu'
     shot(page,f'registrations-{width}-{height}-{code}-{scheme}')
     page.get_by_role('button',name=tr['unisport.disconnect'],exact=True).click()
-    page.get_by_role('button',name=tr['unisport.connect'],exact=True).wait_for()
+    page.get_by_text(tr['unisport.only_connected'],exact=True).wait_for(state='hidden')
+    page.get_by_role('link', name=tr['unisport.sign_in_only']).wait_for()
     assert page.get_by_role('table', name=tr['unisport.applications']).count() == 0
 
 
@@ -117,10 +137,20 @@ def test_app_navigation_and_history_without_ilias_login(workflow_page, width):
       const {api}=await import('/src/lib/api.ts');
       api.getAuthStatus=async()=>({authenticated:false,cookies_present:false});
       api.getSemesters=async semester=>({semester:semester||'HS2026',active_semester:semester||'HS2026',available_semesters:['HS2026','FS2026'],courses:[],grouped_by_category:{}});
-      history.replaceState(null,'','?view=unisport&semester=HS2026');
+      history.replaceState(null,'','?view=unisport&semester=HS2026&legacy-unisport-login=1');
       const {App}=await import('/src/App.tsx');mountAudit(App,{});
     }''')
     page.get_by_role('heading',name=tr['unisport.title'],exact=True).wait_for()
+    connect = page.get_by_role('button', name=tr['unisport.connect'], exact=True)
+    connect.wait_for()
+    assert urlsplit(page.url).query == 'view=unisport&legacy-unisport-login=1'
+    sports = page.get_by_role('navigation', name=tr['unisport.title'])
+    sports.get_by_role('button', name=tr['unisport.explore'], exact=True).click()
+    connect.wait_for()
+    assert urlsplit(page.url).query == 'view=unisport&legacy-unisport-login=1&sportView=explore'
+    page.go_back()
+    connect.wait_for()
+    assert urlsplit(page.url).query == 'view=unisport&legacy-unisport-login=1'
     assert page.locator('dialog[open]').count()==0
     if width<768: page.get_by_role('button',name=tr['Sidebar umschalten'],exact=True).click()
     nav=page.get_by_role('button',name=tr['unisport.title'],exact=True)
@@ -130,9 +160,23 @@ def test_app_navigation_and_history_without_ilias_login(workflow_page, width):
     if width<768: page.get_by_role('button',name=tr['Sidebar umschalten'],exact=True).click()
     page.get_by_role('button',name=tr['unisport.title'],exact=True).click()
     page.get_by_role('heading',name=tr['unisport.title'],exact=True).wait_for()
+    assert urlsplit(page.url).query == 'view=unisport'
+    assert connect.count() == 0
+    sign_in = page.get_by_role('link', name=tr['unisport.sign_in_only'], exact=True)
+    assert sign_in.get_attribute('href') == '?view=unisport&legacy-unisport-login=1'
+    if width == 1280:
+        title = page.get_by_role('heading', name=tr['unisport.title'], exact=True).bounding_box()
+        link = sign_in.bounding_box()
+        assert abs((title['y'] + title['height'] / 2) - (link['y'] + link['height'] / 2)) <= 4
+    sign_in.focus()
+    page.keyboard.press('Enter')
+    connect.wait_for()
+    assert urlsplit(page.url).query == 'view=unisport&legacy-unisport-login=1'
+    assert sign_in.count() == 0
+    page.go_back()
+    sign_in.wait_for()
     page.go_back(); page.wait_for_function('!location.search.includes("view=unisport")')
     page.go_forward(); page.get_by_role('heading',name=tr['unisport.title'],exact=True).wait_for()
-    sports = page.get_by_role('navigation', name=tr['unisport.title'])
     sports.get_by_role('button', name=tr['unisport.explore'], exact=True).click()
     page.get_by_role('button', name='Ball sports', exact=True).click()
     page.get_by_role('heading', name='Ball sports', exact=True).wait_for()

@@ -56,15 +56,17 @@ export function sportCategory(name: string): SportCategory {
 
 export type SportView = 'overview' | 'explore' | 'schedule' | 'my_sport';
 export type SportSelection = { sport: string; offerId?: number };
-export type SportRoute = { view: SportView; selection?: SportSelection };
+export type SportRoute = { view: SportView; selection?: SportSelection; showLogin?: boolean };
 
 export function readSportRoute(params: URLSearchParams): SportRoute {
   const view = params.get('sportView');
-  if (view !== 'explore') return { view: view === 'schedule' || view === 'my_sport' ? view : 'overview' };
+  const showLogin = params.has('legacy-unisport-login');
+  if (view !== 'explore') return { view: view === 'schedule' || view === 'my_sport' ? view : 'overview', showLogin };
   const sport = params.get('sport');
   const offer = Number(params.get('offer'));
   return {
     view,
+    showLogin,
     ...(sport && sport.length <= 512 ? {
       selection: { sport, ...(Number.isSafeInteger(offer) && offer > 0 ? { offerId: offer } : {}) },
     } : {}),

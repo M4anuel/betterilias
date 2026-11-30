@@ -115,7 +115,8 @@ async def test_bad_callbacks_do_not_dispatch_or_consume(monkeypatch, make):
 
 
 @pytest.mark.asyncio
-async def test_complete_and_affiliation_are_verified_and_refresh_encrypted(signing, monkeypatch):
+@pytest.mark.parametrize('unisport_only', [True, False])
+async def test_complete_and_affiliation_are_verified_and_refresh_encrypted(signing, monkeypatch, unisport_only):
     tx, data = begin()
     sign, keys = signing
     token = sign(data['nonce'])
@@ -129,10 +130,11 @@ async def test_complete_and_affiliation_are_verified_and_refresh_encrypted(signi
         assert kwargs['headers'] == {'Authorization': 'Bearer ' + token, 'Accept': 'application/json'}
         return [{'affiliation': 'student@example.edu'}, {'affiliation': 'staff@example.edu'}]
     monkeypatch.setattr(auth, 'provider_json', provider)
-    await auth.complete('owner', callback(tx['state']))
+    await auth.complete('owner', callback(tx['state']), unisport_only=unisport_only)
     connected = auth.record('owner')[1]
     assert connected['phase'] == 'connected' and connected['affiliation'] is None
     assert connected['subject'] == 'synthetic-account'
+    assert connected['unisport_only'] is unisport_only
     assert 'must-not-be-stored-plaintext' not in json.dumps(connected) and 'verifier' not in connected
     assert isinstance(connected.get('refresh_token_enc'), str) and connected['refresh_token_enc']
     with pytest.raises(auth.LoginError): await auth.complete('owner', callback(tx['state']))

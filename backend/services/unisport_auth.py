@@ -218,7 +218,7 @@ def callback_parameters(callback, expected_state):
         raise LoginError() from None
 
 
-async def complete(owner, callback):
+async def complete(owner, callback, *, unisport_only=True):
     current = record(owner)
     if not current or current[1]['phase'] != 'pending':
         raise LoginError()
@@ -247,7 +247,7 @@ async def complete(owner, callback):
         expires_at = min(claims['exp'], now + 3600)
         raw_refresh = tokens.get('refresh_token') if isinstance(tokens, dict) else None
         refresh_enc = _encrypt_refresh(raw_refresh) if isinstance(raw_refresh, str) and 0 < len(raw_refresh) <= 64000 else None
-        connected = dict(phase='connected', token=token, subject=claims['sub'], affiliation=None,
+        connected = dict(phase='connected', token=token, subject=claims['sub'], affiliation=None, unisport_only=unisport_only,
             name=name.strip()[:300] or None, expires_at=expires_at)
         if refresh_enc:
             connected['refresh_token_enc'] = refresh_enc
