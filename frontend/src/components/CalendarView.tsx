@@ -48,6 +48,11 @@ import { api } from '../lib/api';
 import { cache } from '../lib/cache';
 import { t, useLanguage } from '../lib/i18n';
 import { getCurrentSemester, getSemesterOrderKey } from '../lib/semesterUtils';
+import {
+  getSyncedUnisportCalendarEntries,
+  UNISPORT_CALENDAR_COURSE_ID,
+  type SyncedSportCalendarEntry,
+} from '../lib/unisportOffers';
 import { useMobileViewport } from '../lib/useMobileViewport';
 
 interface CalendarViewProps {
@@ -55,6 +60,7 @@ interface CalendarViewProps {
   coursesList: CourseItem[];
   onSelectCourse: (courseRefId: string) => void;
   onSelectExercise?: (courseRefId: string, exerciseRefId: string) => void;
+  onOpenUnisport?: () => void;
 }
 
 const COURSE_COLOR_PALETTE = [
@@ -406,13 +412,44 @@ const CourseColorPicker: React.FC<CourseColorPickerProps> = ({
   );
 };
 
+function formatZurichDateTime(ms: number): { date: string; time: string } {
+  const dt = new Date(ms);
+  const date = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Zurich',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(dt);
+  const time = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Zurich',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(dt);
+  return { date, time: time === '24:00' ? '00:00' : time };
+}
+
 export const CalendarView: React.FC<CalendarViewProps> = ({
   selectedSemester,
   coursesList,
   onSelectCourse,
+  onOpenUnisport,
 }) => {
   const language = useLanguage();
   const isMobile = useMobileViewport();
+  const [unisportEntries, setUnisportEntries] = useState<SyncedSportCalendarEntry[]>(() =>
+    getSyncedUnisportCalendarEntries()
+  );
+  useEffect(() => {
+    const refresh = () => setUnisportEntries(getSyncedUnisportCalendarEntries());
+    window.addEventListener('unisport-calendar-updated', refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener('unisport-calendar-updated', refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, []);
+
   const currentSemesterId = useMemo(() => getCurrentSemester(), []);
 
   const [viewMode, setViewMode] = useState<CalendarViewMode>(() => cache.getCalendarViewMode());
@@ -905,7 +942,29 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       }
     });
 
+    const existingUnisport = byId.get(UNISPORT_CALENDAR_COURSE_ID);
+    byId.set(UNISPORT_CALENDAR_COURSE_ID, {
+      ...(existingUnisport || {
+        imported_event_count: 0,
+        imported_lecture_count: 0,
+        imported_deadline_count: 0,
+        custom_rule_count: 0,
+      }),
+      course_ref_id: UNISPORT_CALENDAR_COURSE_ID,
+      course_title: t('unisport.title'),
+      semester: null,
+      item_type: 'grp',
+      color: resolveCoursePresetColor(UNISPORT_CALENDAR_COURSE_ID, existingUnisport?.color || '#0AACA5'),
+      status: 'imported_with_lectures',
+      feed_status: 'imported_with_lectures',
+      status_message: '',
+      needs_manual_schedule: false,
+      ignored_missing_schedule: false,
+    });
+
     return Array.from(byId.values()).sort((a, b) => {
+      if (a.course_ref_id === UNISPORT_CALENDAR_COURSE_ID) return -1;
+      if (b.course_ref_id === UNISPORT_CALENDAR_COURSE_ID) return 1;
       const semDiff =
         getSemesterOrderKey(b.semester || '') - getSemesterOrderKey(a.semester || '');
       if (semDiff !== 0) return semDiff;
@@ -934,6 +993,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   // Filtered courses for the Courses & ILIAS Calendar Status panel
   const filteredPanelCourses = useMemo(() => {
     return mergedCourses.filter((c) => {
+      if (c.course_ref_id === UNISPORT_CALENDAR_COURSE_ID) return true;
       const isGroupOrUndated = c.item_type === 'grp' || !c.semester;
       if (panelCategoryFilter === 'courses' && isGroupOrUndated) return false;
       if (panelCategoryFilter === 'groups' && !isGroupOrUndated) return false;
@@ -961,7 +1021,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
   const handleRecheckCurrentSemester = () => {
     const targets = mergedCourses
-      .filter((c) => !c.semester || c.semester === currentSemesterId || c.semester === selectedSemester)
+      .filter(
+        (c) =>
+          c.course_ref_id !== UNISPORT_CALENDAR_COURSE_ID &&
+          (!c.semester || c.semester === currentSemesterId || c.semester === selectedSemester)
+      )
       .map((c) => ({
         ref_id: c.course_ref_id,
         title: c.course_title,
@@ -973,7 +1037,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   };
 
   const handleRecheckEverything = () => {
-    const targets = mergedCourses.map((c) => ({
+    const targets = mergedCourses
+      .filter((c) => c.course_ref_id !== UNISPORT_CALENDAR_COURSE_ID)
+      .map((c) => ({
       ref_id: c.course_ref_id,
       title: c.course_title,
       semester: c.semester || null,
@@ -986,7 +1052,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const handleRecheckSelectedCourses = () => {
     const selectedSet = new Set(selectedRecheckIds);
     const targets = mergedCourses
-      .filter((c) => selectedSet.has(c.course_ref_id))
+      .filter((c) => c.course_ref_id !== UNISPORT_CALENDAR_COURSE_ID && selectedSet.has(c.course_ref_id))
       .map((c) => ({
         ref_id: c.course_ref_id,
         title: c.course_title,
@@ -1292,9 +1358,47 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     return m;
   }, [mergedCourses]);
 
+  const unisportCalendarEvents: CalendarEvent[] = useMemo(() => {
+    const unisportTitle = t('unisport.title');
+    return unisportEntries.map((entry) => {
+      const startMs = entry.start;
+      const endMs = Number.isFinite(entry.end) && entry.end > startMs ? entry.end : startMs + 30 * 60 * 1000;
+      const startFmt = formatZurichDateTime(startMs);
+      const endFmt = formatZurichDateTime(endMs);
+      const dt = parseYmd(startFmt.date);
+      const jsDay = dt.getDay();
+      return {
+        uid: `unisport:${entry.uid || entry.key}`,
+        course_ref_id: UNISPORT_CALENDAR_COURSE_ID,
+        course_title: unisportTitle,
+        title: entry.title,
+        location: entry.location || null,
+        date: startFmt.date,
+        end_date: endFmt.date,
+        start_time: startFmt.time,
+        end_time: endFmt.time,
+        start_iso: new Date(startMs).toISOString(),
+        end_iso: new Date(endMs).toISOString(),
+        date_str: startFmt.date,
+        start_time_str: startFmt.time,
+        end_time_str: endFmt.time,
+        weekday: jsDay === 0 ? 6 : jsDay - 1,
+        all_day: false,
+        source: 'custom_rule',
+        kind: 'lecture',
+        cancelled: false,
+      };
+    });
+  }, [unisportEntries, language]);
+
+  const allCalendarEvents = useMemo(
+    () => [...(calendarData?.events || []), ...unisportCalendarEvents],
+    [calendarData?.events, unisportCalendarEvents]
+  );
+
   const visibleEvents = useMemo(() => {
     const hiddenSet = new Set(hiddenCourses);
-    return (calendarData?.events || [])
+    return allCalendarEvents
       .filter((ev) => !hiddenSet.has(ev.course_ref_id) && !ev.cancelled && !ev.is_cancelled)
       .map((ev) => {
         const dateStr = ev.date || ev.date_str || '';
@@ -1312,7 +1416,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           course_title: cache.getDisplayName(ev.course_ref_id, ev.course_title),
         };
       });
-  }, [calendarData, hiddenCourses, courseColorMap]);
+  }, [allCalendarEvents, hiddenCourses, courseColorMap]);
 
   // Week Monday..Sunday for the current referenceDate
   const weekDays = useMemo(() => {
@@ -1421,7 +1525,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   // Total lecture sessions per course (computed across both ILIAS sessions and custom timetable rules)
   const courseSessionCountMap = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const ev of calendarData?.events || []) {
+    for (const ev of allCalendarEvents) {
       if (ev.kind === 'lecture' && !ev.cancelled && !ev.is_cancelled) {
         counts.set(ev.course_ref_id, (counts.get(ev.course_ref_id) || 0) + 1);
       }
@@ -1432,7 +1536,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       counts.set(c.course_ref_id, Math.max(evCount, importedCount));
     }
     return counts;
-  }, [calendarData?.events, mergedCourses]);
+  }, [allCalendarEvents, mergedCourses]);
 
   const renderFeedStatusIcon = (
     status: CourseCalendarFeedStatus,
@@ -2577,14 +2681,34 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           onLivePreview={handleColorLivePreview}
                           onCommit={commitColorChange}
                         />
-                        <button
-                          type="button"
-                          onClick={() => onSelectCourse(course.course_ref_id)}
-                          className="text-left text-xs font-bold text-slate-900 hover:text-[#0AACA5] dark:text-slate-100 truncate block max-w-full cursor-pointer"
-                          title={course.course_title}
-                        >
-                          {course.course_title}
-                        </button>
+                        {course.course_ref_id === UNISPORT_CALENDAR_COURSE_ID ? (
+                          onOpenUnisport ? (
+                            <button
+                              type="button"
+                              onClick={onOpenUnisport}
+                              className="text-left text-xs font-bold text-slate-900 hover:text-[#0AACA5] dark:text-slate-100 truncate block max-w-full cursor-pointer"
+                              title={course.course_title}
+                            >
+                              {course.course_title}
+                            </button>
+                          ) : (
+                            <span
+                              className="text-left text-xs font-bold text-slate-900 dark:text-slate-100 truncate block max-w-full"
+                              title={course.course_title}
+                            >
+                              {course.course_title}
+                            </span>
+                          )
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onSelectCourse(course.course_ref_id)}
+                            className="text-left text-xs font-bold text-slate-900 hover:text-[#0AACA5] dark:text-slate-100 truncate block max-w-full cursor-pointer"
+                            title={course.course_title}
+                          >
+                            {course.course_title}
+                          </button>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
@@ -2619,7 +2743,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div className="flex items-center flex-wrap gap-1.5 min-w-0">
                         <span className="whitespace-nowrap shrink-0 rounded-md bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-slate-700 dark:text-slate-200">
-                          {course.semester || t('calendar.badge_group_short')}
+                          {course.course_ref_id === UNISPORT_CALENDAR_COURSE_ID
+                            ? t('unisport.title')
+                            : course.semester || t('calendar.badge_group_short')}
                         </span>
 
                         {renderFeedStatusIcon(
@@ -3183,7 +3309,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             setRuleExceptions((prev) => prev.filter((d) => d !== exDate))
                           }
                           aria-label={t('Entfernen')}
-                          className="hover:text-rose-900 cursor-pointer"
+                          className="inline-flex items-center justify-center min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 p-2 sm:p-0.5 -m-2 sm:m-0 rounded-md hover:text-rose-900 cursor-pointer touch-manipulation"
                         >
                           <X className="h-3 w-3" />
                         </button>
@@ -3236,7 +3362,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 type="button"
                 onClick={() => setIsExportModalOpen(false)}
                 aria-label={t('Schliessen')}
-                className="min-h-10 min-w-10 inline-flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -3255,7 +3381,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   <button
                     type="button"
                     onClick={handleRotateSubscription}
-                    className="min-h-9 sm:min-h-8 rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 shadow-2xs hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+                    className="min-h-11 sm:min-h-8 rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 shadow-2xs hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-200 cursor-pointer flex items-center justify-center"
                   >
                     {activeSubscriptionUrl
                       ? t('calendar.export_modal.sub_rotate')
@@ -3265,7 +3391,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     <button
                       type="button"
                       onClick={handleRevokeSubscription}
-                      className="min-h-9 sm:min-h-8 rounded-lg bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 dark:bg-rose-950/50 dark:text-rose-300 cursor-pointer"
+                      className="min-h-11 sm:min-h-8 rounded-lg bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 dark:bg-rose-950/50 dark:text-rose-300 cursor-pointer flex items-center justify-center"
                     >
                       {t('calendar.export_modal.sub_revoke')}
                     </button>
@@ -3461,20 +3587,30 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   <span>{t('calendar.rule.edit')}</span>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  const cid = selectedEvent.course_ref_id;
-                  setSelectedEvent(null);
-                  onSelectCourse(cid);
-                }}
-                style={{ backgroundColor: 'var(--accent, #0AACA5)' }}
-                className="min-h-10 sm:min-h-9 inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-bold text-white hover:opacity-90 cursor-pointer"
-              >
-                <BookOpen className="h-3.5 w-3.5" />
-                <span>{t('calendar.open_course')}</span>
-                <ExternalLink className="h-3 w-3" />
-              </button>
+              {(selectedEvent.course_ref_id !== UNISPORT_CALENDAR_COURSE_ID || onOpenUnisport) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cid = selectedEvent.course_ref_id;
+                    setSelectedEvent(null);
+                    if (cid === UNISPORT_CALENDAR_COURSE_ID) {
+                      onOpenUnisport?.();
+                    } else {
+                      onSelectCourse(cid);
+                    }
+                  }}
+                  style={{ backgroundColor: 'var(--accent, #0AACA5)' }}
+                  className="min-h-10 sm:min-h-9 inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-bold text-white hover:opacity-90 cursor-pointer"
+                >
+                  <BookOpen className="h-3.5 w-3.5" />
+                  <span>
+                    {selectedEvent.course_ref_id === UNISPORT_CALENDAR_COURSE_ID
+                      ? t('unisport.title')
+                      : t('calendar.open_course')}
+                  </span>
+                  <ExternalLink className="h-3 w-3" />
+                </button>
+              )}
             </div>
           </div>
         </div>

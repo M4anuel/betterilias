@@ -1,0 +1,36 @@
+.unisport-session:has(.unisport-connect-required:is(:hover, :focus-visible, :active)) .unisport-login-hint {
+  color: var(--color-teal-800);
+  font-weight: 600;
+}
+
+.dark .unisport-session:has(.unisport-connect-required:is(:hover, :focus-visible, :active)) .unisport-login-hint {
+  color: var(--color-teal-300);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .unisport-session:has(.unisport-connect-required:is(:hover, :focus-visible, :active)) .unisport-login-hint {
+    animation: unisport-login-nudge 320ms ease-out;
+  }
+}
+
+@keyframes unisport-login-nudge {
+  25%, 75% { transform: translateX(2px); }
+  50% { transform: translateX(-2px); }
+}
+
+.unisport-session:has(.unisport-reminder-bell) .unisport-auto-action {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 430px) {
+  .unisport-session:has(.unisport-reminder-bell) .unisport-auto-action > button {
+    flex-direction: column;
+    height: 100%;
+    padding-block: .25rem;
+    font-size: .75rem;
+  }
+
+  .unisport-session:has(.unisport-reminder-bell) .unisport-registration-action > button {
+    height: 100%;
+  }
+}

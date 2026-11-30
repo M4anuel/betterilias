@@ -1,6 +1,6 @@
 import { DiagnosticSettings } from './DiagnosticSettings';
 import { t, useLanguage, languages, setLanguage } from '../lib/i18n';
-import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import React, { useState, useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Sun,
@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { SettingsGear } from './SettingsGear';
 import { ToggleSwitch } from './ToggleSwitch';
+import { useUnisportAutoSignIn } from '../lib/useUnisportAutoSignIn';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { cache } from '../lib/cache';
 import { theme, ThemeMode, ACCENT_PRESETS } from '../lib/theme';
@@ -58,8 +59,11 @@ export const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
   const [currentAccent, setCurrentAccent] = useState<string>(() => theme.getAccentColor());
   const [customHex, setCustomHex] = useState<string>(() => theme.getAccentColor());
   const [saverEnabled, setSaverEnabled] = useState<boolean>(() => cache.getIliasSaverEnabled());
+  const autoSignIn = useUnisportAutoSignIn();
+  const [autoSignInError, setAutoSignInError] = useState(false);
   const [saverTtl, setSaverTtl] = useState<number>(() => cache.getIliasSaverTtl());
   const [showSaverInfo, setShowSaverInfo] = useState<boolean>(false);
+  const saverInfoId = useId();
   const [customTtlInput, setCustomTtlInput] = useState<string>(() => String(cache.getIliasSaverTtl()));
   const syncState = useCustomizationSync();
   const dropdownRef = useRef<HTMLDialogElement>(null);
@@ -392,6 +396,8 @@ export const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
                 className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition cursor-pointer p-0.5 rounded"
                 title={t("Informationen zu ILIAS Saver")}
                 aria-label={t("Informationen zu ILIAS Saver")}
+                aria-expanded={showSaverInfo}
+                aria-controls={saverInfoId}
               >
                 <Info className="h-3.5 w-3.5" />
               </button>
@@ -403,11 +409,21 @@ export const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
           </div>
 
           {/* Explanation Info Box */}
-          {showSaverInfo && (
-            <div className="mt-2 rounded-xl bg-teal-50/80 p-2.5 text-[11px] leading-relaxed text-teal-900 border border-teal-200/60 dark:bg-teal-950/40 dark:text-teal-200 dark:border-teal-900/60 animate-in fade-in duration-150">
-              {t("settings.saver_description")}
+          <div id={saverInfoId} hidden={!showSaverInfo}
+            className="mt-2 rounded-xl border border-teal-200/60 bg-teal-50/80 p-2.5 text-[11px] leading-relaxed text-teal-900 dark:border-teal-900/60 dark:bg-teal-950/40 dark:text-teal-200">
+            <p>{t("settings.saver_description")}</p>
+            <div className="mt-2 flex items-center justify-between gap-3 border-t border-teal-200/60 pt-2 dark:border-teal-900/60">
+              <div>
+                <p className="text-xs font-semibold">{t('unisport.autosign_in')}</p>
+                <p className="text-xs">{t('unisport.autosign_description')}</p>
+                {autoSignInError && <p role="alert" className="text-xs text-rose-700 dark:text-rose-300">{t('unisport.autosign_failed')}</p>}
+              </div>
+              <ToggleSwitch checked={autoSignIn} label={t('unisport.autosign_in')} onChange={() => {
+                try { cache.setUnisportAutoSignInEnabled(!autoSignIn); setAutoSignInError(false); }
+                catch { setAutoSignInError(true); }
+              }} />
             </div>
-          )}
+          </div>
 
           {/* TTL controls when enabled */}
           {saverEnabled && (

@@ -1,5 +1,227 @@
 @import "tailwindcss";
 
+.unisport-opening-picker::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .unisport-openings-day { animation: unisport-openings-enter 180ms ease-out; }
+}
+
+@keyframes unisport-openings-enter {
+  from { opacity: 0; transform: translateY(3px); }
+}
+
+:root {
+  --sport-level-1: #38BDF8;
+  --sport-level-2: #0369A1;
+  --sport-level-3: #F97316;
+  --sport-level-4: #DC2626;
+  --sport-level-5: #8B5CF6;
+  --sport-level-6: #16A34A;
+  --sport-level-7: #DB2777;
+  --sport-level-8: #EAB308;
+  --sport-level-9: #795548;
+  --sport-level-10: #64748B;
+}
+
+.unisport-workspace {
+  scrollbar-gutter: stable;
+}
+
+.unisport-offer-card {
+  --offer-surface: var(--color-white);
+  background: var(--offer-surface);
+}
+.dark .unisport-offer-card { --offer-surface: var(--color-slate-900); }
+.unisport-offer-legend {
+  background: linear-gradient(to bottom, transparent calc(50% - 1px), var(--offer-surface) calc(50% - 1px));
+}
+.unisport-registration-action:last-child { border-bottom-right-radius: inherit; }
+.unisport-registration-action .unisport-register-button { border-bottom-right-radius: inherit !important; }
+.unisport-offer-card[data-registration="open"] .unisport-register-button:enabled {
+  --registration-highlight: var(--color-emerald-100);
+  background: color-mix(in oklab, var(--registration-highlight) 35%, var(--offer-surface));
+}
+.dark .unisport-offer-card[data-registration="open"] .unisport-register-button:enabled {
+  --registration-highlight: var(--color-emerald-900);
+}
+.unisport-offer-card[data-registration="open"] .unisport-register-button:enabled:is(:hover, :focus-visible) {
+  background: color-mix(in oklab, var(--registration-highlight) 60%, var(--offer-surface));
+}
+
+.unisport-time-thumb {
+  appearance: none;
+  background: transparent;
+  pointer-events: none;
+  outline: none;
+}
+.unisport-time-thumb::-webkit-slider-thumb {
+  appearance: none;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  border: 14px solid transparent;
+  border-radius: 50%;
+  background: var(--color-teal-700) padding-box;
+}
+.unisport-time-thumb::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  border: 14px solid transparent;
+  border-radius: 50%;
+  background: var(--color-teal-700) padding-box;
+}
+.dark .unisport-time-thumb::-webkit-slider-thumb { background-color: var(--color-teal-400); }
+.dark .unisport-time-thumb::-moz-range-thumb { background-color: var(--color-teal-400); }
+.unisport-time-thumb:focus-visible::-webkit-slider-thumb { border-color: color-mix(in srgb, var(--color-teal-500) 30%, transparent); }
+.unisport-time-thumb:focus-visible::-moz-range-thumb { border-color: color-mix(in srgb, var(--color-teal-500) 30%, transparent); }
+
+.unisport-autosign-success {
+  color: var(--color-green-700);
+}
+.dark .unisport-autosign-success { color: var(--color-green-300); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .unisport-autosign-ring, .unisport-autosign-check {
+    stroke-dasharray: 1;
+    animation: unisport-autosign-draw 460ms ease-out both;
+  }
+  .unisport-autosign-check {
+    animation-duration: 260ms;
+    animation-delay: 460ms;
+  }
+}
+
+@keyframes unisport-autosign-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .favourite-star-animating {
+    animation: favourite-star-pop 450ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+    transform-origin: center;
+  }
+}
+
+@keyframes favourite-star-pop {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  35% {
+    transform: rotate(90deg) scale(0.2);
+  }
+  72% {
+    transform: rotate(144deg) scale(1.25);
+  }
+  100% {
+    transform: rotate(144deg) scale(1);
+  }
+}
+
+.unisport-registering-dots > span {
+  display: inline-block;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .unisport-registering-dots > span {
+    animation: unisport-dot-jump 1.4s ease-in-out infinite;
+  }
+  .unisport-registering-dots > span:nth-child(2) {
+    animation-delay: 140ms;
+  }
+  .unisport-registering-dots > span:nth-child(3) {
+    animation-delay: 280ms;
+  }
+}
+
+@keyframes unisport-dot-jump {
+  0%, 30%, 100% {
+    transform: translateY(0);
+  }
+  15% {
+    transform: translateY(-3.5px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .unisport-cancel-progress {
+    animation: unisport-cancel-countdown 5.5s linear forwards;
+  }
+  .unisport-cancel-label {
+    animation: unisport-cancel-label-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .unisport-banner-in {
+    animation: unisport-banner-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@keyframes unisport-banner-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes unisport-cancel-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes unisport-cancel-label-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ui-dialog { width: calc(100vw - 2rem); max-height: min(90dvh, calc(var(--visible-height, 100dvh) - 2rem)); }
+.ui-dialog > header { min-height: 0; padding: 1rem; }
+.ui-dialog:modal { overscroll-behavior: contain; }
+.ui-dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
+@media (max-width: 639px) {
+  .ui-dialog.unisport-booking-dialog {
+    margin: auto 0 max(env(safe-area-inset-bottom), calc(100dvh - var(--visible-height, 100dvh)));
+    width: 100%;
+    max-width: none;
+    max-height: min(92dvh, var(--visible-height, 100dvh));
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+}
+
+/* The board can live beside the app sidebar or inside the admin dashboard. */
+.request-board { container-type: inline-size; }
+.request-filters { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; align-items: center; }
+.request-filters input, .request-filters select { margin-top: 0; }
+.request-filter-fields { display: none; grid-column: 1 / -1; gap: .75rem; }
+.request-filters[data-expanded="true"] .request-filter-fields { display: grid; }
+.request-filter-label { display: block; margin-bottom: .25rem; }
+@container (min-width: 42rem) {
+  .request-filters { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); }
+  .request-filters .request-filter-toggle { display: none; }
+  .request-filters[data-expanded] .request-filter-fields { display: contents; }
+  .request-filter-label { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
 .forum-workspace { height: clamp(24rem, calc(100dvh - 15rem), 58rem); }
 .forum-view[data-compact="false"] .forum-workspace { grid-template-columns: minmax(15rem,18rem) minmax(0,1fr); }
 .forum-view[data-compact="true"] .forum-workspace { grid-template-columns: minmax(0,1fr); }
@@ -11,6 +233,20 @@
 .forum-view[data-compact="false"] .forum-thread-back { display: none; }
 .forum-view[data-compact="true"] .forum-thread-back { display: inline-flex; }
 .forum-composer { max-height: 75%; flex-shrink: 0; }
+.forum-composer { container: forum-reply / inline-size; }
+.forum-reply-fields { display: grid; grid-template-columns: minmax(0,1fr); gap: 1rem; align-content: start; font-size: .875rem; }
+.forum-reply-message, .forum-reply-options { width: 100%; max-width: 72ch; }
+@container forum-reply (min-width: 48rem) {
+  .forum-reply-fields { grid-template-columns: minmax(0,72ch) minmax(12rem,1fr); align-items: start; }
+  .forum-reply-options { padding-left: 1rem; border-left: 1px solid rgb(100 116 139 / .25); }
+}
+.forum-search:focus-within { position: absolute; inset-inline: .75rem; z-index: 1; }
+.forum-search:focus-within + .forum-new-thread { margin-left: auto; }
+.forum-thread-meta > span + span::before { content: ''; display: inline-block; height: .8em; border-left: 1px solid currentColor; opacity: .4; margin-inline: .5rem; }
+.forum-inline-editor [role="textbox"] { min-height: 8rem; }
+.forum-inline-editor [role="toolbar"] button, .forum-composer [role="toolbar"] button { min-height: 44px; min-width: 44px; }
+.forum-view .forum-submit { background: #0AACA5; border-color: #0AACA5; color: white; }
+.forum-view .forum-submit:hover:not(:disabled) { background: #088f89; }
 .forum-composer [role="textbox"], .forum-composer textarea { min-height: 6rem; max-height: 15rem; overflow-y: auto; }
 .forum-view[data-compact="true"] .forum-workspace[data-composing="true"] .forum-message-list,
 .forum-workspace[data-new-thread="true"] .forum-message-list { display: none; }

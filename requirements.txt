@@ -11,3 +11,5 @@ python-dotenv>=1.0.0
 pytest>=8.0.0
 pytest-asyncio>=0.23.0
 python-multipart>=0.0.9
+pillow>=13.0.0,<14
+pyjwt[crypto]==2.15.1

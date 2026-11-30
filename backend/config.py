@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 from typing import List, Literal
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -14,7 +15,15 @@ class Settings(BaseSettings):
     )
 
     app_env: Literal['production', 'development', 'test'] = 'production'
+    app_domain: str = Field(default='', max_length=255)
+    self_hosted: bool | None = None
+    upstream_report_url: str = Field(default='https://betterilias.ch/api/diagnostics/upstream-report', max_length=512)
+    allow_upstream_error_sharing: bool = True
     coordination_dir: str = '.coordination'
+    # Experimental companion-based SWITCH login; independent of ILIAS sessions.
+    unisport_enabled: bool = False
+    feature_requests_dir: str = '.feature_requests'
+    feature_images_max_bytes: int = Field(default=10_000_000_000, ge=1)
     # Private diagnostics; never serve this directory as static content.
     observability_dir: str = '.observability'
     diagnostic_reports_dir: str = '.diagnostic_reports'
@@ -24,6 +33,7 @@ class Settings(BaseSettings):
     diagnostic_report_operator_name: str = Field(default='', max_length=120)
     diagnostic_report_privacy_url: str = ''
     log_console_level: Literal['INFO', 'WARNING', 'ERROR', 'OFF'] = 'INFO'
+    log_console_format: Literal['human', 'json'] | None = None
     observability_retention_days: int = Field(default=7, ge=1, le=30)
     observability_max_events: int = Field(default=50000, ge=100, le=500000)
     observability_queue_size: int = Field(default=2048, ge=16, le=10000)
@@ -47,6 +57,23 @@ class Settings(BaseSettings):
     @property
     def diagnostic_reports_path(self) -> Path:
         return BASE_DIR / self.diagnostic_reports_dir
+
+    @property
+    def is_self_hosted(self) -> bool:
+        if self.self_hosted is not None:
+            return bool(self.self_hosted)
+        domain = self.app_domain.strip().lower()
+        if domain == 'betterilias.ch' and self.app_env == 'production':
+            return False
+        return True
+
+    @property
+    def console_format(self) -> Literal['human', 'json']:
+        if self.log_console_format is not None:
+            return self.log_console_format
+        if self.app_env == 'test' or 'pytest' in sys.modules or 'PYTEST_CURRENT_TEST' in os.environ:
+            return 'json'
+        return 'human'
 
     # ILIAS Configuration
     ilias_base_url: str = "https://ilias.unibe.ch"

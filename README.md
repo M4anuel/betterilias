@@ -13,9 +13,9 @@ student and teaching-assistant workflows.
 | Unfinished implementation and verification tasks | [TODO](TODO.md) |
 | Current architecture, sessions, cache and source map | [Architecture](docs/ARCHITECTURE.md) |
 | Tests, localisation, configuration and scraper repair | [Development guide](docs/DEVELOPMENT.md) |
-| Unified management design and future authoring adapters | [Management plan](docs/UNIFIED_MANAGEMENT_PLAN.md) |
-| Synchronized playback, controls, preferences and limitations | [Podcast player](docs/PODCAST_PLAYER_PLAN.md), [controls and verification](docs/PLAYER_CONTROLS_REFINEMENT.md) |
-| TA allocations, submission bundles and reviewed feedback return | [TA workflow and original design](docs/TA_WORK_DISTRIBUTION_PLAN.md) |
+| Unified management design and authoring workflows | [Management documentation](docs/UNIFIED_MANAGEMENT.md) |
+| Synchronized playback, controls, preferences and limitations | [Podcast player documentation](docs/PODCAST_PLAYER.md) |
+| TA allocations, submission bundles and reviewed feedback return | [TA workflow and documentation](docs/TA_WORK_DISTRIBUTION.md) |
 | Production mode, session isolation and shared-worker constraints | [Deployment security](docs/DEPLOYMENT_SECURITY.md) |
 | Docker images, GitHub registry, Caddy, DNS and first-VPS setup | [Container hosting](docs/CONTAINER_HOSTING.md) |
 | Responsive navigation, sidebar layouts and loading conventions | [UI refinement](docs/MOBILE_UI_REFINEMENT.md) |
@@ -132,20 +132,49 @@ for configuration and verification details.
 
 ## Authenticate
 
+### Refresh About page screenshots
+
+Regenerate the previews after changing a screen featured on the About page.
+With the frontend dependencies installed, build the app and run the capture
+with Playwright Chromium installed (`python -m playwright install chromium`).
+
+```powershell
+npm --prefix frontend run build
+$env:BETTERILIAS_CAPTURE_ABOUT = '1'
+python -m pytest tests/capture_about_screenshots.py -q
+```
+
+On Bash, run the last command as
+`BETTERILIAS_CAPTURE_ABOUT=1 python -m pytest tests/capture_about_screenshots.py -q`.
+The capture uses a fixed fictional semester, browser-local API responses and a
+synthetic lecture clip. Lecturer names are illustrative and do not represent
+actual course assignments. The capture blocks external requests and writes the JPEGs to
+`frontend/public` after all captures succeed. Review the light and dark images
+and include any updates alongside the relevant UI changes.
+
 ### Browser extension
 
 1. Install the companion extension using the instructions for
    [Chrome/Edge/Brave](extensions/chrome/README.md) or
-   [Firefox](extensions/firefox/README.md).
-2. Log into [Uni Bern ILIAS](https://ilias.unibe.ch) normally, including SWITCH
-   edu-ID/2FA when required.
-3. With BetterIlias running, open the extension and choose **Sync session with
-   BetterIlias** / **Sitzung mit BetterIlias synchronisieren**.
-4. Open the app. When the session expires, repeat the sync.
+   [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/betterilias-companion/).
+   For local development or self-hosted configuration, see the
+   [Firefox development instructions](extensions/firefox/README.md).
+2. With BetterIlias running, open Companion 1.6.0 or later and choose **Sign in
+   with SWITCH edu-ID**. Complete login/MFA on the official SWITCH page.
+3. Return to the Companion page, select your affiliation and choose **Use
+   affiliation and connect**. One UniBE login supplies ILIAS and UniSport.
+4. Open the app. The Companion shows your name and affiliation choices while the
+   token remains valid, and offers login again after expiry.
+
+See [shared UniBE login](docs/UNIBE_LOGIN.md) for configuration and test boundaries.
+Older store packages may not contain the new popup yet. The former browser-cookie
+method is deprecated; its explicit fallback, protocol and rollback reference are
+preserved in [legacy login documentation](docs/LEGACY_ILIAS_LOGIN.md).
 
 The app sends the resulting session ID with API requests. Both browser extensions
-support German/English and light/dark appearance. Firefox temporary installations
-must be loaded again after restarting Firefox.
+support German/English and light/dark appearance. The Firefox store installation
+persists across browser restarts; temporary development installations must be
+loaded again after restarting Firefox.
 
 ### Extension-only login and deployment mode
 

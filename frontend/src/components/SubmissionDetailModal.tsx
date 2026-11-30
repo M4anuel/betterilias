@@ -1,5 +1,9 @@
+import { feedbackFilesCache } from '../lib/feedbackFilesCache';
+import { ErrorNotice } from './ErrorNotice';
+import { useConnectionRetry } from '../lib/connection';
+import { Badge } from './ui/Badge';
 import { t, useLanguage } from '../lib/i18n';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import {
   X,
   User,
@@ -24,6 +28,7 @@ import {
 } from 'lucide-react';
 import { SubmissionItem, FeedbackFileItem } from '../types';
 import { api } from '../lib/api';
+import { cache } from '../lib/cache';
 import { useNavigationGuard } from '../lib/navigationGuard';
 import { confirmDialog, alertDialog } from '../lib/dialog';
 import { SubmissionDownloadButton, FeedbackFileDownloadButton } from './DownloadButtons';
@@ -35,6 +40,7 @@ interface SubmissionDetailModalProps {
   exerciseRefId?: string;
   assId?: string;
   isUpdating?: boolean;
+  savePending?: boolean;
   initialEdit?: {
     status: string;
     mark: string;
@@ -57,6 +63,7 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
   exerciseRefId,
   assId,
   isUpdating,
+  savePending,
   initialEdit,
   initialFeedbackFiles,
   onFeedbackFilesChange,
@@ -78,8 +85,19 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
     initialEdit?.notice !== undefined ? initialEdit.notice : submission.notice || ''
   );
 
-  const [isSaving, setIsSaving] = useState(false);
+  const [isSavingLocally, setIsSaving] = useState(false);
+  const isSaving = isSavingLocally || Boolean(savePending);
   const [isSaved, setIsSaved] = useState(false);
+  const saveActive = useRef(false);
+  const saveFlight = useRef(false);
+  const savedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    saveActive.current = true;
+    return () => {
+      saveActive.current = false;
+      clearTimeout(savedTimer.current);
+    };
+  }, []);
   const draftSnapshot = JSON.stringify({ status, mark, feedback, notice });
   const [savedSnapshot, setSavedSnapshot] = useState(draftSnapshot);
   const isDirty = draftSnapshot !== savedSnapshot;
@@ -93,25 +111,42 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
   const [uploadSuccessMsg, setUploadSuccessMsg] = useState<string | null>(null);
   const [deletingFileId, setDeletingFileId] = useState<string | null>(null);
 
+  const [feedbackFilesError, setFeedbackFilesError] = useState<string | null>(null);
   useEffect(() => {
-    if (exerciseRefId && submission.evaluation_by_file_url) {
-      if (!initialFeedbackFiles || initialFeedbackFiles.length === 0) {
-        setIsLoadingFeedbackFiles(true);
-      }
-      api
-        .getFeedbackFiles(exerciseRefId, submission.member_id, assId, submission.evaluation_by_file_url)
-        .then((res) => {
-          setFeedbackFiles(res.files || []);
-          onFeedbackFilesChange?.(submission.member_id, res.files || []);
-        })
-        .catch(() => {})
-        .finally(() => setIsLoadingFeedbackFiles(false));
-    }
-  }, [exerciseRefId, submission.member_id, submission.evaluation_by_file_url, assId]);
+    if (initialFeedbackFiles !== undefined) setFeedbackFiles(initialFeedbackFiles);
+  }, [initialFeedbackFiles]);
+  const [feedbackFilesRefresh, setFeedbackFilesRefresh] = useState(0);
+  const feedbackChanged = useRef(onFeedbackFilesChange);
+  feedbackChanged.current = onFeedbackFilesChange;
+  const retryFeedbackFiles = () => {
+    if (exerciseRefId) feedbackFilesCache.invalidate(exerciseRefId, assId, submission.member_id);
+    setFeedbackFilesRefresh(value => value + 1);
+  };
+  useConnectionRetry(retryFeedbackFiles);
+  useEffect(() => {
+    if (!exerciseRefId || !submission.evaluation_by_file_url) return;
+    let cancelled = false;
+    const scope = cache.getRequestScope();
+    const active = () => !cancelled && !scope.signal.aborted && cache.getRequestScope().key === scope.key;
+    setIsLoadingFeedbackFiles(true);
+    api.getFeedbackFiles(exerciseRefId, submission.member_id, assId, submission.evaluation_by_file_url)
+      .then(res => {
+        if (!active()) return;
+        setFeedbackFiles(res.files || []);
+        setFeedbackFilesError(null);
+        feedbackChanged.current?.(submission.member_id, res.files || []);
+      })
+      .catch(error => {
+        if (active() && error.name !== 'AbortError') setFeedbackFilesError(error.message || t('Failed to fetch feedback files'));
+      })
+      .finally(() => { if (active()) setIsLoadingFeedbackFiles(false); });
+    return () => { cancelled = true; };
+  }, [exerciseRefId, submission.member_id, submission.evaluation_by_file_url, assId, feedbackFilesRefresh]);
 
   const uploadFeedbackFileDirect = async (file: File) => {
     if (!file || !exerciseRefId || isUploadingFile) return;
 
+    const scope = cache.getRequestScope();
     setIsUploadingFile(true);
     setUploadSuccessMsg(null);
     try {
@@ -122,11 +157,14 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
         assId,
         submission.evaluation_by_file_url
       );
+      if (!saveActive.current || scope.signal.aborted) return;
+      setFeedbackFilesError(null);
       setFeedbackFiles(res.files || []);
       onFeedbackFilesChange?.(submission.member_id, res.files || []);
-      setUploadSuccessMsg(`"${file.name}" erfolgreich hochgeladen.`);
+      setUploadSuccessMsg(t("Korrekturdatei erfolgreich hochgeladen!"));
       setTimeout(() => setUploadSuccessMsg(null), 3500);
     } catch (err: any) {
+      if (!saveActive.current || scope.signal.aborted) return;
       await alertDialog({
         title: t("Fehler beim Hochladen"),
         message: t("Fehler beim Hochladen: {p0}", { p0: err.message }),
@@ -157,6 +195,7 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
 
   const handleDeleteFeedbackFile = async (fileId: string) => {
     if (!exerciseRefId || deletingFileId) return;
+    const scope = cache.getRequestScope();
     const confirmed = await confirmDialog({
       title: t("Korrekturdatei löschen"),
       message: t("Möchten Sie diese Korrekturdatei wirklich löschen?"),
@@ -164,7 +203,7 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
       cancelLabel: t("Abbrechen"),
       variant: 'danger',
     });
-    if (!confirmed) return;
+    if (!confirmed || !saveActive.current || scope.signal.aborted) return;
 
     setDeletingFileId(fileId);
     try {
@@ -175,9 +214,12 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
         assId,
         submission.evaluation_by_file_url
       );
+      if (!saveActive.current || scope.signal.aborted) return;
+      setFeedbackFilesError(null);
       setFeedbackFiles(res.files || []);
       onFeedbackFilesChange?.(submission.member_id, res.files || []);
     } catch (err: any) {
+      if (!saveActive.current || scope.signal.aborted) return;
       await alertDialog({
         title: t("Fehler beim Löschen"),
         message: err.message || t("Fehler beim Löschen der Korrekturdatei"),
@@ -244,22 +286,32 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
 
   const handleSave = async () => {
     if (!onSave) return;
-    if (isSaving) return;
+    if (isSaving || saveFlight.current) return;
+    saveFlight.current = true;
+    const scope = cache.getRequestScope();
+    const isCurrentSave = () => saveActive.current && !scope.signal.aborted &&
+      cache.getRequestScope().key === scope.key;
+    clearTimeout(savedTimer.current);
     const submittedSnapshot = draftSnapshot;
     setIsSaving(true);
     try {
       await onSave(submission.member_id, { status, mark, feedback, notice });
+      if (!isCurrentSave()) return;
       setIsSaved(true);
       setSavedSnapshot(submittedSnapshot);
-      setTimeout(() => setIsSaved(false), 3000);
+      savedTimer.current = setTimeout(() => {
+        if (isCurrentSave()) setIsSaved(false);
+      }, 3000);
     } catch (err: any) {
+      if (!isCurrentSave()) return;
       await alertDialog({
         title: t("Fehler beim Speichern"),
         message: err.message || t("Fehler beim Speichern der Bewertung"),
         variant: 'danger',
       });
     } finally {
-      setIsSaving(false);
+      saveFlight.current = false;
+      if (isCurrentSave()) setIsSaving(false);
     }
   };
 
@@ -269,39 +321,12 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
     ['submitted', 'late'].includes(submission.submission_status)
   );
 
-  // Status badge helper
-  const renderStatusBadge = () => {
-    if (status === 'passed') {
-      return (
-        <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 px-2.5 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-          <CheckCircle2 className="h-3.5 w-3.5" />
-          <span>{t("Bestanden")}</span>
-        </span>
-      );
-    }
-    if (status === 'failed') {
-      return (
-        <span className="inline-flex items-center gap-1 rounded-lg bg-red-50 dark:bg-red-950/60 px-2.5 py-1 text-xs font-bold text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800">
-          <AlertCircle className="h-3.5 w-3.5" />
-          <span>{t("Nicht bestanden")}</span>
-        </span>
-      );
-    }
-    if (hasSubmitted) {
-      return (
-        <span className="inline-flex items-center gap-1 rounded-lg bg-sky-50 dark:bg-sky-950/60 px-2.5 py-1 text-xs font-bold text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
-          <Clock className="h-3.5 w-3.5" />
-          <span>{t("Abgegeben (Offen)")}</span>
-        </span>
-      );
-    }
-    return (
-      <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-xs font-bold text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
-        <HelpCircle className="h-3.5 w-3.5" />
-        <span>{t("Nicht abgegeben")}</span>
-      </span>
-    );
-  };
+  // Domain-specific submission/grade meaning stays with the grading workflow.
+  const renderStatusBadge = () => status === 'passed'
+    ? <Badge tone="success" icon={CheckCircle2}>{t('Bestanden')}</Badge>
+    : status === 'failed' ? <Badge tone="danger" icon={AlertCircle}>{t('Nicht bestanden')}</Badge>
+    : hasSubmitted ? <Badge tone="info" icon={Clock}>{t('Abgegeben (Offen)')}</Badge>
+    : <Badge icon={HelpCircle}>{t('Nicht abgegeben')}</Badge>;
 
   const members =
     submission.team_members && submission.team_members.length > 0
@@ -663,7 +688,8 @@ export const SubmissionDetailModal: React.FC<SubmissionDetailModalProps> = ({
                 </div>
               )}
 
-              {isLoadingFeedbackFiles ? (
+              {feedbackFilesError && <ErrorNotice connectionInline message={feedbackFilesError} onRetry={retryFeedbackFiles} retryDisabled={isLoadingFeedbackFiles} />}
+              {isLoadingFeedbackFiles && feedbackFiles.length === 0 ? (
                 <div className="p-3 text-xs text-slate-400 dark:text-slate-500 flex items-center gap-2">
                   <RefreshCw className="h-3.5 w-3.5 animate-spin text-indigo-600" />
                   <span>{t("Lade Korrekturdateien aus ILIAS...")}</span>

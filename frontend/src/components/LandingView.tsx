@@ -1,3 +1,4 @@
+import { COMPANION_STORES } from '../lib/companionStores';
 import { t, useLanguage } from '../lib/i18n';
 import React, { useState, useMemo } from 'react';
 import {
@@ -54,8 +55,6 @@ export const LandingView: React.FC<LandingViewProps> = ({
   }, [imageThemeOverride]);
 
   const getImageSrc = (baseName: string) => {
-    // If it's the calendar (which only has calendar.jpg)
-    if (baseName === 'calendar') return '/calendar.jpg';
     return isDarkActive ? `/${baseName}_dark.jpg` : `/${baseName}_light.jpg`;
   };
 
@@ -168,22 +167,12 @@ export const LandingView: React.FC<LandingViewProps> = ({
 
           {/* Hero Screenshot Frame */}
           <div className="mt-12 max-w-5xl mx-auto rounded-3xl p-2 sm:p-3 bg-gradient-to-b from-slate-200/80 to-slate-300/40 dark:from-slate-700/50 dark:to-slate-800/20 border border-slate-200 dark:border-slate-800 shadow-2xl">
-            <div className="relative rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-900 border border-slate-200/60 dark:border-slate-800 group">
+            <div className="rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-900 border border-slate-200/60 dark:border-slate-800">
               <img
                 src={getImageSrc('semesteroverview')}
                 alt={t("landing.preview_semesteroverview")}
-                className="w-full h-auto object-cover transition duration-300"
+                className="w-full h-auto object-cover"
               />
-              <div className="absolute inset-0 bg-slate-950/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
-                <button
-                  type="button"
-                  onClick={() => setZoomedImage({ src: getImageSrc('semesteroverview'), title: t("landing.preview_semesteroverview") })}
-                  className="pointer-events-auto inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/95 dark:bg-slate-900/95 text-slate-900 dark:text-white text-xs font-bold shadow-lg backdrop-blur-xs hover:scale-105 transition cursor-pointer"
-                >
-                  <ZoomIn className="h-4 w-4" />
-                  <span>{t("landing.zoom_image")}</span>
-                </button>
-              </div>
             </div>
           </div>
         </div>
@@ -254,12 +243,12 @@ export const LandingView: React.FC<LandingViewProps> = ({
           <div className="lg:col-span-7 order-2 lg:order-1">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div
-                onClick={() => setZoomedImage({ src: getImageSrc('customizable_sidenav_result'), title: t("landing.feature_custom_title") })}
+                onClick={() => setZoomedImage({ src: getImageSrc('customizable_sidenav_result'), title: t("landing.custom_sidebar_result") })}
                 className="group relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg cursor-pointer hover:shadow-xl transition"
               >
                 <img
                   src={getImageSrc('customizable_sidenav_result')}
-                  alt={t("landing.feature_custom_title")}
+                  alt={t("landing.custom_sidebar_result")}
                   className="w-full h-auto object-cover"
                 />
                 <div className="absolute bottom-2 left-2 right-2 px-2.5 py-1 rounded-lg bg-slate-900/70 text-white text-[11px] font-semibold backdrop-blur-xs">
@@ -267,12 +256,12 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 </div>
               </div>
               <div
-                onClick={() => setZoomedImage({ src: getImageSrc('customizable_settings'), title: t("landing.feature_custom_title") })}
+                onClick={() => setZoomedImage({ src: getImageSrc('customizable_settings'), title: t("landing.custom_settings_palette") })}
                 className="group relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg cursor-pointer hover:shadow-xl transition"
               >
                 <img
                   src={getImageSrc('customizable_settings')}
-                  alt={t("landing.feature_custom_title")}
+                  alt={t("landing.custom_settings_palette")}
                   className="w-full h-auto object-cover"
                 />
                 <div className="absolute bottom-2 left-2 right-2 px-2.5 py-1 rounded-lg bg-slate-900/70 text-white text-[11px] font-semibold backdrop-blur-xs">
@@ -448,12 +437,12 @@ export const LandingView: React.FC<LandingViewProps> = ({
           <div className="lg:col-span-7">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div
-                onClick={() => setZoomedImage({ src: getImageSrc('assignments_details'), title: t("landing.feature_exercises_title") })}
+                onClick={() => setZoomedImage({ src: getImageSrc('assignments_details'), title: t("landing.student_submissions") })}
                 className="group relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg cursor-pointer hover:shadow-xl transition"
               >
                 <img
                   src={getImageSrc('assignments_details')}
-                  alt={t("landing.feature_exercises_title")}
+                  alt={t("landing.student_submissions")}
                   className="w-full h-auto object-cover"
                 />
                 <div className="absolute bottom-2 left-2 right-2 px-2.5 py-1 rounded-lg bg-slate-900/70 text-white text-[11px] font-semibold backdrop-blur-xs">
@@ -461,12 +450,12 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 </div>
               </div>
               <div
-                onClick={() => setZoomedImage({ src: getImageSrc('assignments_correction'), title: t("landing.feature_exercises_title") })}
+                onClick={() => setZoomedImage({ src: getImageSrc('assignments_correction'), title: t("landing.ta_grading_toolbar") })}
                 className="group relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg cursor-pointer hover:shadow-xl transition"
               >
                 <img
                   src={getImageSrc('assignments_correction')}
-                  alt={t("landing.feature_exercises_title")}
+                  alt={t("landing.ta_grading_toolbar")}
                   className="w-full h-auto object-cover"
                 />
                 <div className="absolute bottom-2 left-2 right-2 px-2.5 py-1 rounded-lg bg-slate-900/70 text-white text-[11px] font-semibold backdrop-blur-xs">
@@ -625,7 +614,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
               </div>
             </div>
 
-            {/* Extension GitHub Links Box (Single line, handsome cards) */}
+            {/* Extension store links */}
             <div className="lg:col-span-5 flex flex-col p-6 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs space-y-3">
               <h4 className="text-sm font-bold text-slate-900 dark:text-white">
                 {t("landing.extension_box_title")}
@@ -637,32 +626,32 @@ export const LandingView: React.FC<LandingViewProps> = ({
               <div className="space-y-2 pt-1">
                 {/* Google Chrome Link */}
                 <a
-                  href="https://github.com/M4anuel/betterilias/tree/main/extensions/chrome"
+                  href={COMPANION_STORES.chrome}
                   target="_blank"
                   rel="noreferrer"
                   className="flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-bold transition shadow-2xs group"
                 >
                   <div className="flex items-center gap-2.5">
-                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-400 font-extrabold text-[11px]">
+                    <span aria-hidden="true" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-400 font-extrabold text-[11px]">
                       Cr
                     </span>
-                    <span className="whitespace-nowrap">{t("landing.extension_github_chrome")}</span>
+                    <span className="min-w-0">{t("landing.extension_store_chrome")}</span>
                   </div>
                   <ExternalLink className="h-3.5 w-3.5 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 transition shrink-0" />
                 </a>
 
                 {/* Mozilla Firefox Link */}
                 <a
-                  href="https://github.com/M4anuel/betterilias/tree/main/extensions/firefox"
+                  href={COMPANION_STORES.firefox}
                   target="_blank"
                   rel="noreferrer"
                   className="flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-bold transition shadow-2xs group"
                 >
                   <div className="flex items-center gap-2.5">
-                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-orange-100 dark:bg-orange-950/70 text-orange-700 dark:text-orange-400 font-extrabold text-[11px]">
+                    <span aria-hidden="true" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-orange-100 dark:bg-orange-950/70 text-orange-700 dark:text-orange-400 font-extrabold text-[11px]">
                       Fx
                     </span>
-                    <span className="whitespace-nowrap">{t("landing.extension_github_firefox")}</span>
+                    <span className="min-w-0">{t("landing.extension_store_firefox")}</span>
                   </div>
                   <ExternalLink className="h-3.5 w-3.5 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 transition shrink-0" />
                 </a>
@@ -730,7 +719,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
         </div>
 
         {/* Quickstart Guide (Schnellstart-Anleitung) */}
-        <div className="rounded-3xl p-8 sm:p-12 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl space-y-8">
+        <div className="rounded-3xl p-4 sm:p-8 lg:p-12 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl space-y-8">
           <div className="text-center max-w-2xl mx-auto space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 text-xs font-bold uppercase tracking-wider">
               <Rocket className="h-3.5 w-3.5 text-indigo-500" />
@@ -748,12 +737,14 @@ export const LandingView: React.FC<LandingViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {/* Step 1 */}
             <div className="flex flex-col p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-50 dark:bg-teal-950/70 text-[#0AACA5] font-black text-sm shadow-2xs">
-                1
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-50 dark:bg-teal-950/70 text-[#0AACA5] font-black text-sm shadow-2xs">
+                  1
+                </div>
+                <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                  {t("landing.step1_title")}
+                </h4>
               </div>
-              <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                {t("landing.step1_title")}
-              </h4>
               <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                 {t("landing.step1_desc")}
               </p>
@@ -761,12 +752,14 @@ export const LandingView: React.FC<LandingViewProps> = ({
 
             {/* Step 2 */}
             <div className="flex flex-col p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400 font-black text-sm shadow-2xs">
-                2
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400 font-black text-sm shadow-2xs">
+                  2
+                </div>
+                <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                  {t("landing.step2_title")}
+                </h4>
               </div>
-              <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                {t("landing.step2_title")}
-              </h4>
               <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                 {t("landing.step2_desc")}
               </p>
@@ -774,12 +767,14 @@ export const LandingView: React.FC<LandingViewProps> = ({
 
             {/* Step 3 */}
             <div className="flex flex-col p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-purple-50 dark:bg-purple-950/70 text-purple-600 dark:text-purple-400 font-black text-sm shadow-2xs">
-                3
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-purple-50 dark:bg-purple-950/70 text-purple-600 dark:text-purple-400 font-black text-sm shadow-2xs">
+                  3
+                </div>
+                <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                  {t("landing.step3_title")}
+                </h4>
               </div>
-              <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                {t("landing.step3_title")}
-              </h4>
               <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                 {t("landing.step3_desc")}
               </p>
@@ -787,12 +782,14 @@ export const LandingView: React.FC<LandingViewProps> = ({
 
             {/* Step 4 */}
             <div className="flex flex-col p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/70 text-emerald-600 dark:text-emerald-400 font-black text-sm shadow-2xs">
-                4
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/70 text-emerald-600 dark:text-emerald-400 font-black text-sm shadow-2xs">
+                  4
+                </div>
+                <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                  {t("landing.step4_title")}
+                </h4>
               </div>
-              <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                {t("landing.step4_title")}
-              </h4>
               <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                 {t("landing.step4_desc")}
               </p>

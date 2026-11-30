@@ -2,7 +2,244 @@
 
 Unchecked items are unfinished; completed work is listed separately below. Current behavior and limitations are also recorded in [`docs/ILIAS_SUPPORT_MATRIX.md`](docs/ILIAS_SUPPORT_MATRIX.md) and [`docs/COURSE_MANAGEMENT_SPECIFICATION.md`](docs/COURSE_MANAGEMENT_SPECIFICATION.md).
 
+- [x] Refresh the About page previews with repeatable browser captures of fictional course data (1.14.2).
+- [x] Match the About preview captions and zoom titles to the screens shown (1.14.3).
+- [x] Refine the About examples for course lecturers, saved navigation, settings, timetable, grading and LaTeX (1.14.4).
+
+## Reviewed audit follow-ups
+
+- [ ] Address the 16 retained backend/frontend items in
+  [`docs/AUDIT_FINDINGS_TO_VERIFY.md`](docs/AUDIT_FINDINGS_TO_VERIFY.md).
+  Reviewed on 2026-11-24: all 10 backend risks remain relevant; six frontend
+  action items remain after removing three unsupported/outdated claims and
+  merging one duplicate. The document distinguishes reproduced behavior,
+  code-supported risks and optional engineering work. Prioritise tenant
+  isolation, revocation, identifier validation and verified grading outcomes.
+
+## Unisport integration (in progress)
+
+- [x] Keep the Cancel action for verified UniSport bookings when the public catalogue lists the session as drop-in (1.15.8).
+- [x] Keep active daily availability requests running across clock updates when the offer list stays the same (1.15.8).
+- [x] Compact the UniSport affiliation selector and place ILIAS help below the account controls (1.15.6).
+- [x] Align the UniSport sign-in shortcut and account controls in single rows when space allows (1.15.5).
+- [x] Link to UniSport-only sign-in from the disconnected UniSport view (1.15.4).
+- [x] Show sign-in status, affiliation settings, sign-out and Companion help for UniSport-only accounts (1.15.3).
+- [x] Preserve the signed-out UniSport sign-in link and omit the semester from UniSport URLs (1.15.2).
+- [x] Allow a new cancellation after a fresh check finds the same booking still active (1.14.12).
+
+- [x] Remove the redundant management action from confirmed booking dialogs (1.14.11).
+
+- [x] Verify cancellations for the original occurrence when the provider advances the offer date (1.14.10).
+
+- [x] Put booking confirmation and the official UniSport link in one dialog footer row (1.14.9).
+
+- [x] Confirm explicitly fee-free cancellations inline and show offer logistics and the official link in booking dialogs (1.14.8).
+
+- [x] Keep the registration dialog bell fixed as the reminder label changes (1.14.7).
+
+- [x] Show “Reminder Set” on the enabled registration dialog toggle (1.14.6).
+
+- [x] Centre the standalone reminder action and allow toggling it in the registration dialog (1.14.5).
+
+- [x] Match the reminder bell divider to the other offer actions (1.14.1).
+
+- [x] Add a reminder bell to offers with a scheduled registration opening (1.14.0).
+
+- [x] Highlight the connection hint when signed-out users hover or focus Register (1.13.7).
+
+- [x] Preserve simple formatting in offer details and widen information to 60ch (1.13.6).
+
+- [x] Space UniSport cards apart and reserve the title underline for the sport link (1.13.5).
+
+- [x] Remove duplicate confirmation text where the offer shows Cancel booking (1.13.4).
+
+- [x] Redraw the offer details in the shared dialog with backdrop dismissal,
+  linked sport navigation and readable provider information (1.13.3).
+
+- [x] Open offer details in a dialog, link the sport label to Explore and
+  promote AutoSignIn previews to weekly for recurring favourites (1.13.2).
+
+- [x] Keep Daily tennis badges across booking states and refine offer card status
+  text, action colours and desktop registration dates (1.13.1).
+
+- [x] Redesign offer cards with a shared layout, availability, registration and
+  per-offer AutoSignIn preference previews behind the main settings toggle (1.13.0).
+  Automatic registration requires provider support to identify complete forms
+  and terms before starting an application.
+
+- [x] Replace the Unisport header account shortcut with an animated autosign-in
+  preview (1.12.1). The preview resets when the page is left and does not start
+  authentication or change account settings.
+
+- [x] Add the Overview, Explore, Schedule and My Sport workspace (1.12.0).
+  Include responsive sport details, sport and offer favourites, daily and
+  weekly scheduling with timetable conflicts, registration countdowns,
+  calendar reminders, and one-click registration for verified free training.
+- [ ] Confirm live booking, cancellation and registration windows for multiple
+  affiliations. Add waitlist, availability alerts or further session dates when
+  the provider exposes a reliable source for them.
+
+- [x] Fix Chrome native callback form interception, automatically select and
+  connect `unibe.ch` affiliations in the background on login completion, and
+  preserve session/identity continuity across organisation switches on the same
+  verified ILIAS account without false replacement warnings (1.11.1 / Companion 1.7.0).
+
+- [x] Stabilise Companion retries/Firefox sizing and add paired logout (1.11.0 /
+  Companion 1.6.0). Prefer UniBE affiliations, compact labels/status, move named
+  usage disclosure into app privacy, clear private caches and block stale sync
+  after popup/app logout; verify both auth modes and native Firefox panel bounds.
+
+- [x] Redesign Companion 1.5.0 (BetterIlias 1.10.0): compact shared/legacy card,
+  backend warning, persistent two-way language sync, online/local presets and
+  draft/save feedback. Keep all Companion controls in the popup; document the
+  native callback form warning and test installed Chrome/Firefox flows.
+
+- [x] Complete shared UniBE login in Companion 1.4.0 / BetterIlias 1.9.0:
+  verified status/name, domain-only affiliation labels, explicit shared connection
+  and cache-safe activation. Archive the deprecated browser-cookie protocol and
+  rollback details; cover Chrome/Firefox and responsive layouts with regressions.
+- [x] Add admin-only distinct verified account counts and searchable display names
+  (1.9.0), retained for 30 days after last actual app use. Deduplicate browsers
+  with an instance-keyed verified identity; exclude login/status polling, disclose
+  collection before login and keep names out of diagnostic events and URLs.
+
+- [x] Add a read-only UniApp transport for offer details and complete application
+  lists, using separate supplied Unisport credentials and the shared egress/budget
+  infrastructure. It does not implement login or verify supplied token ownership.
+- [x] Inspect the supplied UniSportPro test14 source: SWITCH authorization-code
+  flow with S256 PKCE, RS256 ID-token checks, protected refresh-token lifecycle,
+  explicit affiliation selection and public offer search are implemented there.
+- [x] Adapt the desktop callback transport to BetterIlias (1.3.0 opt-in prototype).
+  Chrome/Firefox companions capture the native callback; the backend verifies
+  state, nonce, PKCE and signed ID tokens, with isolated short-lived connections,
+  explicit affiliation confirmation and read-only personal registrations.
+  The prototype uses client `unibe-campusapp` and native callback
+  `ch.unibe.campusapp://campusapp.unibe.ch` with explicit `form_post` responses
+  for Firefox compatibility. Real SWITCH login acceptance remains a manual check.
+  Protocol evidence and test boundaries: `docs/UNISPORT_INTEGRATION.md`.
+- [x] Add default Unisport navigation in every semester, independent connection/
+  disconnection, affiliation selection and read-only registrations (1.3.0).
+- [x] Add public offer browsing, local search/sport filters, details and viewing
+  existing bookmarks (1.4.0). Cache the complete catalogue and derived sport
+  types for 15 minutes, details for five minutes, and private lists for one
+  minute in account/affiliation-scoped tab storage. Persist public data in
+  IndexedDB and the shared server volume, retain last complete snapshots on
+  refresh failure, and provide timestamps and explicit refresh controls.
+- [ ] Complete live account acceptance for affiliations, bookmarks and
+  registrations. The owner reported that the 1.3.0 login prototype appears to
+  work; automated personal-account checks remain synthetic.
+- [ ] Add bookmark editing with confirmed readback. Keep ILIAS authentication
+  independent and never reuse personal-list caches across account generations.
+- [ ] Upgrade UniSport to direct web login without the companion: obtain an
+  approved SWITCH client/HTTPS callback for BetterIlias and verify that UniApp
+  and ILIAS mobile-auth accept tokens issued to that client. Keep token exchange
+  and credentials on the backend, preserving PKCE/state/nonce checks and independent UniSport
+  sessions. Replace the native-callback bridge only after the web flow works.
+- [x] Add manual native-API registration, dynamic questions/file answers and
+  cancellation with provider confirmation (1.5.0). Verify outcomes against fresh
+  private data; persist dispatch receipts and never automatically replay a POST.
+  Keep catalogue caching independent. Protocol and limitations are documented in
+  `docs/UNISPORT_INTEGRATION.md`; live booking acceptance remains a manual check.
+- [x] Add direct Anmeldeliste access (1.6.0) from existing registrations and
+  verified signup results, using the ZSSW website course ID from cached offer
+  URLs. Open the official participant page in a new tab with its own browser
+  login/access checks; never substitute a native UniApp offer ID.
+- [x] Show scraped participant lists in a searchable dialog (1.7.0), with
+  five-minute account/website-session-scoped browser caches and Companion 1.2.0
+  parity. Cache native registration reads for one minute on server/client,
+  preserve source timestamps, offer explicit refresh and invalidate on writes.
+  Keep booking authorization/readback fresh; verify CI dependency order, browser
+  regressions and the actual production container stack before publishing.
+- [x] Include the official ZSSW website identity login in the connection flow
+  and resume participant-list loading after its return (1.7.1, Companion 1.2.1).
+- [x] Hide UniSport navigation, sidebar customisation and the direct view unless
+  the server explicitly enables `UNISPORT_ENABLED` (1.7.2).
+- [x] Fix UniBE ILIAS verification using the own-profile route (1.8.1), preserve
+  all caches for proven same-account renewal, confirm actual/unmatched account
+  switches and prevent background Companion sync from replacing that connection.
+- [x] Add explicit UniBE ID-token exchange into a freshly verified, isolated
+  ILIAS connection (1.8.0), with account-switch confirmation and stale-result
+  guards. Initial SWITCH login continues to use the Companion.
+- [ ] Verify the mobile-auth exchange with a real logged-in UniBE account;
+  synthetic tests and anonymous/invalid-token probes do not prove acceptance.
+- [ ] Add explicitly armed, one-occurrence client-timed registration. Autologin/session renewal,
+  recurring subscriptions and browser-closed scheduling remain later features.
+- [ ] Add an option to revoke the SWITCH edu-ID offline (`refresh_token`) token,
+  and ensure that logout revokes the offline token (both locally and via SWITCH's
+  OIDC revocation endpoint where supported).
+- [ ] Add a user tutorial/guide explaining how to revoke all signed-in sessions and
+  authorized app/offline tokens directly in SWITCH edu-ID in case of server
+  compromise (on BetterIlias, ILIAS/SWITCH servers, or other third-party projects).
+
 ## Deployment and onboarding
+
+- [x] Link Firefox Add-ons from the landing page and Companion setup dialog,
+  replacing temporary installation steps with store installation (version 1.2.2).
+
+- [x] Share correction-file list caching across cards/details, retain known files
+  on failed refresh, retry failed reads, and reject stale results after uploads,
+  deletions or account changes (version 1.2.1). Saver metadata uses tab storage.
+
+- [x] Accept both dashes and underscores in feedback-import team/user folder
+  prefixes and preserve direct single-recipient ZIP folders (version 1.1.1).
+
+- [x] Keep correction-card pending/saved states independent per account, exercise,
+  assignment and member; share save completion with details, preserve newer drafts,
+  and ignore stale responses. Redistribution is unchanged. Deferred browser coverage
+  is documented in `docs/STATE_MACHINE_INTEGRITY.md`.
+
+- [x] Support self-hosted distribution error reporting with upstream sharing to betterilias.ch, marked with app version and distribution origin, and provide a dedicated self-hosted error logs section in the admin dashboard.
+- [x] Format terminal console logs into human-readable output with semantic ANSI colors for status codes, clean HH:MM:SS timestamps, and aligned columns, while retaining raw JSON in the events SQLite database.
+- [x] Consolidate feedback banners, badges, buttons/icon buttons and native dialog
+  shells across community, course management, grading, diagnostics and admin UI.
+  Preserve domain-specific authentication, write certainty and draft ownership;
+  usage and follow-up boundaries are documented in `docs/SHARED_UI.md`.
+- [x] Standardize modal dialogs with DialogShell (StudentAssignmentModal, ContentOrderModal,
+  NicknameModal, and TAExerciseManagementView deletion confirmation), enforce mobile touch
+  targets >= 44x44 CSS px across modal controls, calendar exceptions, and download buttons,
+  and scope ExerciseView TA filters in localStorage to courseRefId and exerciseRefId (version 1.6.1).
+- [ ] Continue the UI reuse audit with form fields, info/action disclosures,
+  upload/attachment rows, filter layouts and empty states when changing those
+  workflows; verify unused `ExerciseModal`/`CourseLogsPanel` before removal.
+
+- [x] Rebuild Safari Companion independently of Chrome/Firefox: Safari background
+  page, isolated cookie verification, activity-based sync and validated upload ZIP.
+- [x] Remove the `persistent` key flagged by Apple's build 14 packager, preserve
+  the registered extension name and reject that key during local validation.
+- [x] Match Safari's manifest name to Apple's reported product name exactly:
+  `BetterIlias Companion`, with no space between Better and Ilias.
+- [x] Declare a single bundled Safari service worker after build 16 treated the
+  Manifest V3 background scripts as a persistent page. Omit both legacy keys.
+- [ ] Upload Safari Companion 1.1.3 to Apple's packager and verify TestFlight on
+  macOS and iPhone/iPad. Local WebKit/API simulations do not prove native signing,
+  packaging, Safari permissions or physical-device background execution.
+  See `docs/SAFARI_REBUILD_ANALYSIS.md`.
+
+- [x] Add the public feature request board, browser-owned voting/comments,
+  shared forum composer, administrator moderation and bounded image storage.
+- [x] Compact request search/filters, disclose public-content/browser ownership
+  guidance on demand and make existing administrator status management discoverable.
+- [x] Promote request statuses to labelled icon/colour badges above card titles
+  and in detail headers, with matching light/dark styles and responsive coverage.
+- [ ] Replace the shared administrator key with individual sign-in and server-enforced
+  roles (administrator/moderator and scoped permissions), including account recovery,
+  revocation and attributable moderation. Until then, request moderation/status
+  changes use the existing `ADMIN_API_KEY` login at `/admin/`; do not share this
+  full-administration credential with prospective moderators.
+- [ ] Strengthen community-board abuse protection as usage grows: authenticated
+  ownership/recovery, vote integrity, rate limits and accessible spam prevention.
+  Cookie identities intentionally allow a new vote after cookies are cleared.
+  See `docs/FEATURE_REQUESTS.md` for storage and deployment details.
+
+- [x] Resolve the Dependabot backlog: paired React updates, compiler-API
+  compatibility for TypeScript 7, pinned Docker Actions and Node 26 LTS.
+- [ ] Revisit Python 3.15 with a compatible Pydantic/runtime lock and verified
+  binary wheels for both container architectures. See `docs/DEPENDENCY_UPDATES.md`.
+- [x] Stabilise inline edit actions, constrain reply prose beside its options,
+  match forum material rows, and fix pinned-thread parsing/post confirmation.
+
+- [x] Refine forum density, inline post editing, contained reply forms, profile
+  photo delivery and thread view counts; verify responsive drafts and slow edits.
 
 - [x] Align native forums with shared caching, sync, breadcrumbs and management;
   fix invisible-content posts, post anchors and contained reply/file-drop layout.
@@ -16,7 +253,7 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
 - [x] Fix the 14 state-machine audit findings: account request ownership, calendar
   merges/polling, editor drafts and write certainty, feedback replacement,
   companion resync, queued dialogs, download deduplication and notification lifetime.
-  See `docs/STATE_MACHINE_FIXES.md` for behavior, receipt semantics and validation.
+  See `docs/STATE_MACHINE_INTEGRITY.md` for behavior, receipt semantics and validation.
 
 - [x] Unify session/connection recovery in a persistent workspace status card and
   page/modal errors in a shared notice; simplify signed-out landing navigation,
@@ -75,8 +312,11 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
 
 - [x] Group browser companions under `extensions/chrome/` and `extensions/firefox/`;
   update setup links and provide copy controls for restricted browser-internal addresses.
-- [ ] Port and validate the companion in Safari on macOS/iOS, including cookie
-  permissions, session sync, background refresh and Apple distribution.
+- [x] Add a Safari MV3 companion and exact-origin upload ZIP, sharing the verified
+  manual flow and using tab activity/optional alarms for best-effort automatic sync.
+- [ ] Validate the Safari companion on native macOS/iPhone/iPad: website/cookie
+  permissions, automatic/manual sync, suspension/resume, popup and toolbar; complete
+  Apple packaging, TestFlight acceptance and App Store distribution.
 
 - [x] Enforce strict HTTP session isolation, remove local/manual login, gate
   maintenance endpoints by server runtime mode, replace long-lived URL session
@@ -136,7 +376,7 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
   download URL across feedback/modal handlers; reproduce incorrect submitted
   counts and downloads with German/English ILIAS and app language combinations.
 
-- [ ] Finish the reviewed [TA work distribution, downloads and feedback-return plan](docs/TA_WORK_DISTRIBUTION_PLAN.md); core phases are implemented, with remaining plan differences below:
+- [ ] Finish the reviewed [TA work distribution, downloads and feedback-return documentation](docs/TA_WORK_DISTRIBUTION.md); core phases are implemented, with remaining plan differences below:
   - [x] Phase 0 & Phase 1: Shared allocations via [BI:<ta_id>|<ta_name>] markers and native saveStatusAll batch updates (backend/services/ta_allocation.py, DistributeWorkModal.tsx).
   - [x] Phase 2: TA and bulk submission downloads with live progress, ZIP streaming, and betterilias-feedback.json round-trip manifest templates.
   - [x] Phase 3: Reviewed feedback return with safe preflight ZIP/folder inspection, mapping preview, conflict detection/resolution, and authenticated publication (backend/services/feedback_import.py, ReturnFeedbackModal.tsx).
@@ -336,7 +576,7 @@ build validation, and English fallback for partial languages.
 
 ### Course and Folder Management Workflows
 
-Design: [`docs/COURSE_MANAGEMENT_SPECIFICATION.md`](docs/COURSE_MANAGEMENT_SPECIFICATION.md) and [`docs/UNIFIED_MANAGEMENT_PLAN.md`](docs/UNIFIED_MANAGEMENT_PLAN.md).
+Design: [`docs/COURSE_MANAGEMENT_SPECIFICATION.md`](docs/COURSE_MANAGEMENT_SPECIFICATION.md) and [`docs/UNIFIED_MANAGEMENT.md`](docs/UNIFIED_MANAGEMENT.md).
 
 - [ ] Verify repository deletion and shared ordering against controlled live ILIAS test content; committed fixtures/mocks do not replace live acceptance.
 - [ ] Add exercise-container creation and open the existing assignment editor afterwards.
@@ -352,7 +592,7 @@ Design: [`docs/COURSE_MANAGEMENT_SPECIFICATION.md`](docs/COURSE_MANAGEMENT_SPECI
 
 ## Media & Podcast Streaming
 
-Design and retained stream findings: [`docs/PODCAST_PLAYER_PLAN.md`](docs/PODCAST_PLAYER_PLAN.md).
+Design and retained stream findings: [`docs/PODCAST_PLAYER.md`](docs/PODCAST_PLAYER.md).
 
 - [x] Native In-App Opencast Podcast Player with Dual-Stream Support:
   - [x] Synchronized playback for presenter camera feed (with `mainAudio`) and presentation slides feed.
@@ -428,7 +668,7 @@ Design and retained stream findings: [`docs/PODCAST_PLAYER_PLAN.md`](docs/PODCAS
 - [x] Unsaved changes navigation guard lifecycle & duplicate warning fix: Added onDiscard handler to navigation guards. When a user confirms leaving a view with unsaved grading notes or form edits, 
 avigationGuard invokes onDiscard to synchronously clear dirty flags, preventing double prompts and ghost warnings when switching between tabs or navigating across courses.
 
-- [x] TA work distribution, allocation notes, and submission export (TA_WORK_DISTRIBUTION_PLAN.md):
+- [x] TA work distribution, allocation notes, and submission export (TA_WORK_DISTRIBUTION.md):
   - [x] Added DistributeWorkModal.tsx for configurable tutor quotas, priority reordering, and preview before saving.
   - [x] Implemented compact versioned tutor notice markers ([BI:<ta_id>|<ta_name>]) preserving human note text and respecting the 200-character native ILIAS limit.
   - [x] Implemented native multi-row note updates (cmd[saveStatusAll]) echoing existing status and marks for every targeted row to prevent grade degradation.

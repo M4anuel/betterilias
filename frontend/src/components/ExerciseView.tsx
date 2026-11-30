@@ -1,3 +1,5 @@
+import { feedbackFilesCache } from '../lib/feedbackFilesCache';
+import { Button } from './ui/Button';
 import { ErrorNotice } from './ErrorNotice';
 import { useConnectionRetry } from '../lib/connection';
 import { SidebarPinButton } from './SidebarPinButton';
@@ -225,14 +227,26 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
   const [isLoadingTaSubmissions, setIsLoadingTaSubmissions] = useState(false);
   const [taSubmissionsError, setTaSubmissionsError] = useState<string | null>(null);
   const [taSearchQuery, setTaSearchQuery] = useState('');
+
+  // Scoped storage keys for TA filters (per courseRefId & exerciseRefId)
+  const filterSubKey = `ilias_ta_filter_submission_${courseRefId}_${exerciseRefId}`;
+  const filterGradeKey = `ilias_ta_filter_grade_${courseRefId}_${exerciseRefId}`;
+  const quickFiltersKey = `ilias_ta_quick_filters_${courseRefId}_${exerciseRefId}`;
+
   // Submission requirement filter (Radio: 'all' | 'submitted' | 'not_submitted')
   const [taSubmissionFilter, setTaSubmissionFilter] = useState<'all' | 'submitted' | 'not_submitted'>(() => {
-    return (localStorage.getItem('ilias_ta_filter_submission') as 'all' | 'submitted' | 'not_submitted') || 'all';
+    return (
+      (localStorage.getItem(`ilias_ta_filter_submission_${courseRefId}_${exerciseRefId}`) as 'all' | 'submitted' | 'not_submitted') ||
+      (localStorage.getItem('ilias_ta_filter_submission') as 'all' | 'submitted' | 'not_submitted') ||
+      'all'
+    );
   });
 
   // Grade status multi-select filter (e.g. ['not_graded'], ['passed'], ['failed'], or [] for all)
   const [taGradeFilter, setTaGradeFilter] = useState<string[]>(() => {
     try {
+      const scoped = localStorage.getItem(`ilias_ta_filter_grade_${courseRefId}_${exerciseRefId}`);
+      if (scoped) return JSON.parse(scoped);
       const saved = localStorage.getItem('ilias_ta_filter_grade');
       return saved ? JSON.parse(saved) : [];
     } catch {
@@ -243,6 +257,8 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
   // Quick Filters collection (customizable via dialog)
   const [quickFilters, setQuickFilters] = useState<TAQuickFilter[]>(() => {
     try {
+      const scoped = localStorage.getItem(`ilias_ta_quick_filters_${courseRefId}_${exerciseRefId}`);
+      if (scoped) return JSON.parse(scoped);
       const saved = localStorage.getItem('ilias_ta_quick_filters');
       return saved
         ? JSON.parse(saved)
@@ -268,6 +284,42 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
     }
   });
 
+  // Re-synchronize scoped filters when courseRefId or exerciseRefId change
+  useEffect(() => {
+    const subKey = `ilias_ta_filter_submission_${courseRefId}_${exerciseRefId}`;
+    const gradeKey = `ilias_ta_filter_grade_${courseRefId}_${exerciseRefId}`;
+    const qfKey = `ilias_ta_quick_filters_${courseRefId}_${exerciseRefId}`;
+
+    const savedSub = localStorage.getItem(subKey);
+    setTaSubmissionFilter((savedSub as 'all' | 'submitted' | 'not_submitted') || 'all');
+
+    try {
+      const savedGrade = localStorage.getItem(gradeKey);
+      setTaGradeFilter(savedGrade ? JSON.parse(savedGrade) : []);
+    } catch {
+      setTaGradeFilter([]);
+    }
+
+    try {
+      const savedQf = localStorage.getItem(qfKey);
+      if (savedQf) {
+        setQuickFilters(JSON.parse(savedQf));
+      } else {
+        setQuickFilters([
+          {
+            id: 'to_grade',
+            get label() { return t("Zu bewerten"); },
+            color: 'indigo',
+            gradeStatus: ['not_graded'],
+            submissionStatus: 'submitted',
+          },
+        ]);
+      }
+    } catch {
+      // fallback
+    }
+  }, [courseRefId, exerciseRefId]);
+
   // Settings modal open state
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [isDistributeModalOpen, setIsDistributeModalOpen] = useState(false);
@@ -276,7 +328,7 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
 
   const handleSetSubmissionFilter = (val: 'all' | 'submitted' | 'not_submitted') => {
     setTaSubmissionFilter(val);
-    localStorage.setItem('ilias_ta_filter_submission', val);
+    localStorage.setItem(filterSubKey, val);
     emitCustomizationChanged('ilias_ta_filter_submission', val);
   };
 
@@ -284,7 +336,7 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
     setTaGradeFilter((prev) => {
       const next = prev.includes(gradeVal) ? prev.filter((g) => g !== gradeVal) : [...prev, gradeVal];
       const serialized = JSON.stringify(next);
-      localStorage.setItem('ilias_ta_filter_grade', serialized);
+      localStorage.setItem(filterGradeKey, serialized);
       emitCustomizationChanged('ilias_ta_filter_grade', serialized);
       return next;
     });
@@ -299,13 +351,13 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
     if (isCurrentlyActive) {
       handleSetSubmissionFilter('all');
       setTaGradeFilter([]);
-      localStorage.setItem('ilias_ta_filter_grade', JSON.stringify([]));
+      localStorage.setItem(filterGradeKey, JSON.stringify([]));
       emitCustomizationChanged('ilias_ta_filter_grade', JSON.stringify([]));
     } else {
       handleSetSubmissionFilter(qf.submissionStatus);
       setTaGradeFilter(qf.gradeStatus);
       const serialized = JSON.stringify(qf.gradeStatus);
-      localStorage.setItem('ilias_ta_filter_grade', serialized);
+      localStorage.setItem(filterGradeKey, serialized);
       emitCustomizationChanged('ilias_ta_filter_grade', serialized);
     }
   };
@@ -318,7 +370,7 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
     setQuickFilters((prev) => {
       const updated = [...prev, item];
       const serialized = JSON.stringify(updated);
-      localStorage.setItem('ilias_ta_quick_filters', serialized);
+      localStorage.setItem(quickFiltersKey, serialized);
       emitCustomizationChanged('ilias_ta_quick_filters', serialized);
       return updated;
     });
@@ -328,14 +380,32 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
     setQuickFilters((prev) => {
       const updated = prev.filter((q) => q.id !== id);
       const serialized = JSON.stringify(updated);
-      localStorage.setItem('ilias_ta_quick_filters', serialized);
+      localStorage.setItem(quickFiltersKey, serialized);
       emitCustomizationChanged('ilias_ta_quick_filters', serialized);
       return updated;
     });
   };
 
-  const [savingMemberId, setSavingMemberId] = useState<string | null>(null);
-  const [savedSuccessId, setSavedSuccessId] = useState<string | null>(null);
+  const [entrySaveStates, setEntrySaveStates] = useState<Record<string, 'pending' | 'saved'>>({});
+  const entrySaveFlights = useRef(new Map<string, Promise<void>>());
+  const entrySaveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const saveMounted = useRef(false);
+  useEffect(() => {
+    saveMounted.current = true;
+    const clear = () => {
+      entrySaveTimers.current.forEach(clearTimeout);
+      entrySaveTimers.current.clear();
+      entrySaveFlights.current.clear();
+      setEntrySaveStates({});
+    };
+    window.addEventListener('betterilias-session-changed', clear);
+    return () => {
+      saveMounted.current = false;
+      entrySaveTimers.current.forEach(clearTimeout);
+      entrySaveTimers.current.clear();
+      window.removeEventListener('betterilias-session-changed', clear);
+    };
+  }, []);
   const [gradingFeedback, setGradingFeedback] = useState<GradeSavedFeedback | null>(null);
   const [localEdits, setLocalEdits] = useState<
     Record<
@@ -382,6 +452,13 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
   const [fileUploadSuccessId, setFileUploadSuccessId] = useState<string | null>(null);
 
   const currentAssKey = selectedTaAssId || taSubmissionsData?.active_assignment_id || 'default';
+  const saveScope = cache.getRequestScope().key;
+  const visibleSaveContext = useRef('');
+  visibleSaveContext.current = JSON.stringify([saveScope, exerciseRefId, currentAssKey]);
+  const renderedContext = visibleSaveContext.current;
+  const getSaveKey = useCallback((memberId: string) =>
+    JSON.stringify([saveScope, exerciseRefId, currentAssKey, memberId]),
+    [saveScope, exerciseRefId, currentAssKey]);
   const getEditKey = useCallback(
     (memberId: string, assId?: string | null) => `${assId || currentAssKey}_${memberId}`,
     [currentAssKey]
@@ -420,7 +497,8 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
   const [rowFeedbackFiles, setRowFeedbackFiles] = useState<Record<string, FeedbackFileItem[]>>({});
   const [loadingFeedbackFilesFor, setLoadingFeedbackFilesFor] = useState<Record<string, boolean>>({});
   const [deletingFeedbackFileId, setDeletingFeedbackFileId] = useState<string | null>(null);
-  const fetchedFeedbackMembersRef = useRef<Set<string>>(new Set());
+  const [feedbackFileErrors, setFeedbackFileErrors] = useState<Record<string, string>>({});
+  const [feedbackFileRefresh, setFeedbackFileRefresh] = useState(0);
 
   // Check for unsaved grades or feedback notes
   const hasCurrentAssDirtyGrades = useMemo(
@@ -435,7 +513,7 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
   useNavigationGuard({
     id: `exercise-grading-${exerciseRefId}`,
     isDirty: () => hasDirtyGrades,
-    isPending: () => uploadingMemberId !== null || deletingFeedbackFileId !== null,
+    isPending: () => entrySaveFlights.current.size > 0 || uploadingMemberId !== null || deletingFeedbackFileId !== null,
     message: () => t("Sie haben ungespeicherte Bewertungen oder Notizen. Möchten Sie die Seite wirklich verlassen?"),
     onDiscard: () => {
       setLocalEdits((prev) => {
@@ -789,7 +867,6 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
         return;
       }
       setSelectedTaAssId(newAssId);
-      setSavedSuccessId(null);
       const cacheKey = `${exerciseRefId}_${newAssId || 'default'}`;
       let cached: ExerciseSubmissionsResponse | null = submissionsCacheRef.current[cacheKey] || null;
       if (!cached) {
@@ -825,8 +902,6 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
         setTaSubmissionsData(null);
       }
 
-      fetchedFeedbackMembersRef.current.clear();
-      setRowFeedbackFiles({});
       lastRevalidatedAssKeyRef.current = `${exerciseRefId}_${newAssId}`;
       loadTaSubmissions(newAssId, false);
     },
@@ -835,6 +910,10 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
 
   const uploadMemberFeedbackFile = async (memberId: string, file: File) => {
     if (!file) return;
+    const context = visibleSaveContext.current;
+    const key = getSaveKey(memberId);
+    const scope = cache.getRequestScope();
+    const assignment = currentAssKey === 'default' ? undefined : currentAssKey;
     setUploadingMemberId(memberId);
     try {
       const sub = taSubmissionsData?.submissions?.find((s) => s.member_id === memberId);
@@ -842,10 +921,12 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
         exerciseRefId,
         memberId,
         file,
-        selectedTaAssId || undefined,
+        assignment,
         sub?.evaluation_by_file_url
       );
-      const k = getEditKey(memberId);
+      if (scope.signal.aborted || visibleSaveContext.current !== context) return;
+      const k = key;
+      setFeedbackFileErrors(prev => { const next = { ...prev }; delete next[key]; return next; });
       setRowFeedbackFiles((prev) => ({
         ...prev,
         [k]: res.files || [],
@@ -853,6 +934,7 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
       setFileUploadSuccessId(memberId);
       setTimeout(() => setFileUploadSuccessId(null), 3500);
     } catch (err: any) {
+      if (scope.signal.aborted || visibleSaveContext.current !== context) return;
       await alertDialog({
         title: t("Fehler beim Hochladen"),
         message: t("Fehler beim Hochladen der Korrekturdatei: {p0}", { p0: err.message }),
@@ -865,6 +947,10 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
 
   const handleDeleteRowFeedbackFile = async (memberId: string, fileId: string, feedbackUrl?: string) => {
     if (!exerciseRefId || deletingFeedbackFileId) return;
+    const context = visibleSaveContext.current;
+    const scope = cache.getRequestScope();
+    const key = getSaveKey(memberId);
+    const assignment = currentAssKey === 'default' ? undefined : currentAssKey;
     const confirmed = await confirmDialog({
       title: t("Korrekturdatei löschen"),
       message: t("Möchten Sie diese Korrekturdatei wirklich löschen?"),
@@ -872,7 +958,7 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
       cancelLabel: t("Abbrechen"),
       variant: 'danger',
     });
-    if (!confirmed) return;
+    if (!confirmed || scope.signal.aborted || visibleSaveContext.current !== context) return;
 
     setDeletingFeedbackFileId(fileId);
     try {
@@ -880,15 +966,18 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
         exerciseRefId,
         memberId,
         fileId,
-        selectedTaAssId || undefined,
+        assignment,
         feedbackUrl
       );
-      const k = getEditKey(memberId);
+      if (scope.signal.aborted || visibleSaveContext.current !== context) return;
+      const k = key;
+      setFeedbackFileErrors(prev => { const next = { ...prev }; delete next[key]; return next; });
       setRowFeedbackFiles((prev) => ({
         ...prev,
         [k]: res.files || [],
       }));
     } catch (err: any) {
+      if (scope.signal.aborted || visibleSaveContext.current !== context) return;
       await alertDialog({
         title: t("Fehler beim Löschen"),
         message: err.message || t("Fehler beim Löschen der Korrekturdatei"),
@@ -899,65 +988,41 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
     }
   };
 
-  // Auto-load feedback files in overview when file mode is active
+  // Cache ownership is shared with details and mutation responses. Failed reads
+  // remain retryable and never replace a known list with an empty success.
   useEffect(() => {
-    if (activeTab === 'ta_grading' && evalModeInOverview === 'file' && taSubmissionsData?.submissions && exerciseRefId) {
-      const needed = taSubmissionsData.submissions.filter(
-        (s) => s.evaluation_by_file_url && !fetchedFeedbackMembersRef.current.has(s.member_id)
-      );
-      if (needed.length === 0) return;
-
-      needed.forEach((s) => fetchedFeedbackMembersRef.current.add(s.member_id));
-
-      let isCancelled = false;
-      const unfinished = new Set(needed.map(submission => submission.member_id));
-      const fetchBatch = async () => {
-        const queue = [...needed];
-        const workers = Array.from({ length: Math.min(3, queue.length) }, async () => {
-          while (queue.length > 0 && !isCancelled) {
-            const sub = queue.shift();
-            if (!sub || !sub.evaluation_by_file_url) continue;
-            const k = getEditKey(sub.member_id);
-            setLoadingFeedbackFilesFor((prev) => ({ ...prev, [k]: true }));
-            try {
-              const res = await api.getFeedbackFiles(
-                exerciseRefId,
-                sub.member_id,
-                selectedTaAssId || undefined,
-                sub.evaluation_by_file_url
-              );
-              if (!isCancelled) {
-                setRowFeedbackFiles((prev) => ({
-                  ...prev,
-                  [k]: res.files || [],
-                }));
-              }
-            } catch {
-              if (!isCancelled) {
-                setRowFeedbackFiles((prev) => ({
-                  ...prev,
-                  [k]: [],
-                }));
-              }
-            } finally {
-              if (!isCancelled) {
-                unfinished.delete(sub.member_id);
-                setLoadingFeedbackFilesFor((prev) => ({ ...prev, [k]: false }));
-              }
-            }
+    if (activeTab !== 'ta_grading' || evalModeInOverview !== 'file') return;
+    let cancelled = false;
+    const scope = cache.getRequestScope();
+    const queue = [...(taSubmissionsData?.submissions || [])].filter(s => s.evaluation_by_file_url);
+    const assignment = currentAssKey === 'default' ? undefined : currentAssKey;
+    const active = () => !cancelled && !scope.signal.aborted && cache.getRequestScope().key === scope.key;
+    const workers = Array.from({ length: Math.min(3, queue.length) }, async () => {
+      while (queue.length && active()) {
+        const sub = queue.shift()!;
+        const key = getSaveKey(sub.member_id);
+        setLoadingFeedbackFilesFor(prev => ({ ...prev, [key]: true }));
+        try {
+          const result = await api.getFeedbackFiles(exerciseRefId, sub.member_id, assignment, sub.evaluation_by_file_url!);
+          if (active()) {
+            setRowFeedbackFiles(prev => ({ ...prev, [key]: result.files || [] }));
+            setFeedbackFileErrors(prev => { const next = { ...prev }; delete next[key]; return next; });
           }
-        });
-        await Promise.all(workers);
-      };
+        } catch (error: any) {
+          if (active() && error.name !== 'AbortError') setFeedbackFileErrors(prev => ({ ...prev, [key]: error.message || t('Failed to fetch feedback files') }));
+        } finally {
+          if (active()) setLoadingFeedbackFilesFor(prev => ({ ...prev, [key]: false }));
+        }
+      }
+    });
+    void Promise.all(workers);
+    return () => { cancelled = true; setLoadingFeedbackFilesFor({}); };
+  }, [activeTab, evalModeInOverview, taSubmissionsData?.submissions, exerciseRefId, currentAssKey, getSaveKey, feedbackFileRefresh]);
 
-      fetchBatch();
-      return () => {
-        isCancelled = true;
-        unfinished.forEach(memberId => fetchedFeedbackMembersRef.current.delete(memberId));
-        setLoadingFeedbackFilesFor({});
-      };
-    }
-  }, [activeTab, evalModeInOverview, taSubmissionsData?.submissions, exerciseRefId, selectedTaAssId]);
+  const retryFeedbackFiles = (memberId?: string) => {
+    feedbackFilesCache.invalidate(exerciseRefId, currentAssKey === 'default' ? undefined : currentAssKey, memberId);
+    setFeedbackFileRefresh(value => value + 1);
+  };
 
   const handleUploadFeedbackFile = async (
     memberId: string,
@@ -1129,7 +1194,7 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
 
       if (taGradeFilter.length > 0) {
       list = list.filter((s) => {
-        if (savedSuccessId === s.member_id) {
+        if (entrySaveStates[getSaveKey(s.member_id)] === 'saved') {
           return true;
         }
 
@@ -1249,7 +1314,8 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
     taSubmissionFilter,
     taGradeFilter,
     localEdits,
-    savedSuccessId,
+    entrySaveStates,
+    getSaveKey,
     taSortField,
     taSortOrder,
     teamSortNames,
@@ -1306,148 +1372,120 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
     }));
   };
 
+  type GradeDraft = { status: string; mark: string; feedback: string; notice: string };
+  const sameGrade = (a: GradeDraft | undefined, b: GradeDraft | undefined) =>
+    a === b || Boolean(a && b && a.status === b.status && a.mark === b.mark &&
+      a.feedback === b.feedback && a.notice === b.notice);
+
+  // Capture ownership and the submitted draft before yielding. Requests for other
+  // members may finish in either order; neither owns another entry's UI state.
+  const saveGrade = (memberId: string, draft: GradeDraft): Promise<void> => {
+    const key = getSaveKey(memberId);
+    const existing = entrySaveFlights.current.get(key);
+    if (existing) return existing;
+    const scope = cache.getRequestScope();
+    const context = visibleSaveContext.current;
+    const assId = currentAssKey === 'default' ? undefined : currentAssKey;
+    const editKey = getEditKey(memberId);
+    const baseline = localEdits[editKey];
+    const submitted = { ...draft };
+    const dataAtStart = taSubmissionsData;
+    const rtoken = dataAtStart?.rtoken;
+    const isCurrent = () => saveMounted.current && !scope.signal.aborted &&
+      cache.getRequestScope().key === scope.key;
+    const isVisible = () => isCurrent() && visibleSaveContext.current === context;
+    const oldTimer = entrySaveTimers.current.get(key);
+    if (oldTimer) clearTimeout(oldTimer);
+    entrySaveTimers.current.delete(key);
+    setEntrySaveStates(prev => ({ ...prev, [key]: 'pending' }));
+
+    const flight = Promise.resolve().then(async () => {
+      try {
+        await api.gradeSubmission(exerciseRefId, memberId, {
+          member_id: memberId, ass_id: assId, status: submitted.status,
+          mark: submitted.mark || undefined, feedback: submitted.feedback,
+          notice: submitted.notice, rtoken,
+        });
+        if (!isCurrent()) return;
+        const patch = (data: ExerciseSubmissionsResponse): ExerciseSubmissionsResponse => ({
+          ...data,
+          submissions: data.submissions.map(s => s.member_id === memberId
+            ? { ...s, passed_status: submitted.status, mark: submitted.mark,
+                feedback: submitted.feedback, notice: submitted.notice } : s),
+        });
+        // Patch the latest cache, rather than the response snapshot, preserving
+        // other members' saves that completed while this request was pending.
+        const cacheKey = `${exerciseRefId}_${assId || 'default'}`;
+        const latest = submissionsCacheRef.current[cacheKey] ||
+          cache.getCachedExerciseSubmissions(exerciseRefId, assId) || dataAtStart;
+        if (latest) {
+          const updated = patch(latest);
+          submissionsCacheRef.current[cacheKey] = updated;
+          cache.setCachedExerciseSubmissions(exerciseRefId, assId, updated);
+          const defaultData = cache.getCachedExerciseSubmissions(exerciseRefId);
+          if (assId && defaultData?.active_assignment_id === assId) {
+            const updatedDefault = patch(defaultData);
+            submissionsCacheRef.current[`${exerciseRefId}_default`] = updatedDefault;
+            cache.setCachedExerciseSubmissions(exerciseRefId, undefined, updatedDefault);
+          }
+        }
+        if (isVisible()) {
+          setLocalEdits(prev => isVisible() && sameGrade(prev[editKey], baseline)
+            ? { ...prev, [editKey]: { ...submitted, isDirty: false } } : prev);
+          setTaSubmissionsData(prev => isVisible() && prev ? patch(prev) : prev);
+          const sub = dataAtStart?.submissions.find(s => s.member_id === memberId);
+          setGradingFeedback({
+            id: key + Date.now(), memberId,
+            studentName: sub?.student_name || t("Einreichung"), teamId: sub?.team_id,
+            status: submitted.status, mark: submitted.mark || undefined,
+            wasFilteredOut: taGradeFilter.includes('not_graded') &&
+              (['passed', 'failed'].includes(submitted.status) || Boolean(submitted.mark.trim())),
+          });
+        }
+        setEntrySaveStates(prev => ({ ...prev, [key]: 'saved' }));
+        entrySaveTimers.current.set(key, setTimeout(() => {
+          entrySaveTimers.current.delete(key);
+          if (isCurrent()) setEntrySaveStates(prev => {
+            const next = { ...prev }; delete next[key]; return next;
+          });
+        }, 2500));
+      } catch (error) {
+        if (isCurrent()) setEntrySaveStates(prev => {
+          const next = { ...prev }; delete next[key]; return next;
+        });
+        throw error;
+      } finally {
+        if (entrySaveFlights.current.get(key) === flight) entrySaveFlights.current.delete(key);
+      }
+    });
+    entrySaveFlights.current.set(key, flight);
+    return flight;
+  };
+
   const handleSaveSubmission = async (memberId: string) => {
-    const k = getEditKey(memberId);
-    const edit = localEdits[k];
+    const edit = localEdits[getEditKey(memberId)];
     if (!edit) return;
-
-    setSavingMemberId(memberId);
+    const context = visibleSaveContext.current;
+    const scope = cache.getRequestScope();
     try {
-      await api.gradeSubmission(exerciseRefId, memberId, {
-        member_id: memberId,
-        ass_id: selectedTaAssId || undefined,
-        status: edit.status,
-        mark: edit.mark || undefined,
-        feedback: edit.feedback,
-        notice: edit.notice,
-        rtoken: taSubmissionsData?.rtoken,
-      });
-
-      setLocalEdits((prev) => ({
-        ...prev,
-        [k]: {
-          ...prev[k],
-          isDirty: false,
-        },
-      }));
-
-      // Update in-memory submissions data and caches
-      setTaSubmissionsData((prev) => {
-        if (!prev) return prev;
-        const updated = {
-          ...prev,
-          submissions: prev.submissions.map((s) => {
-            if (s.member_id === memberId) {
-              return {
-                ...s,
-                passed_status: edit.status,
-                mark: edit.mark,
-                feedback: edit.feedback,
-                notice: edit.notice,
-              };
-            }
-            return s;
-          }),
-        };
-        const cacheKey = `${exerciseRefId}_${selectedTaAssId || 'default'}`;
-        submissionsCacheRef.current[cacheKey] = updated;
-        cache.setCachedExerciseSubmissions(exerciseRefId, selectedTaAssId || undefined, updated);
-        return updated;
-      });
-
-      setSavedSuccessId(memberId);
-      setTimeout(() => setSavedSuccessId(null), 2500);
-
-      // Trigger modeless feedback toast
-      const sub = taSubmissionsData?.submissions.find((s) => s.member_id === memberId);
-      const isNotGradedFilter = taGradeFilter.includes('not_graded');
-      const isNowGraded = ['passed', 'failed'].includes(edit.status) || Boolean(edit.mark && edit.mark.trim());
-      setGradingFeedback({
-        id: `toast_${Date.now()}`,
-        memberId,
-        studentName: sub?.student_name || t("Einreichung"),
-        teamId: sub?.team_id,
-        status: edit.status,
-        mark: edit.mark || undefined,
-        wasFilteredOut: isNotGradedFilter && isNowGraded,
-      });
+      await saveGrade(memberId, edit);
     } catch (err: any) {
+      if (!saveMounted.current || scope.signal.aborted || cache.getRequestScope().key !== scope.key ||
+          visibleSaveContext.current !== context) return;
       await alertDialog({
         title: t("Fehler beim Speichern"),
         message: t("Fehler beim Speichern: {p0}", { p0: err.message }),
         variant: 'danger',
       });
-    } finally {
-      setSavingMemberId(null);
     }
   };
 
-  const handleSaveFromModal = async (
-    memberId: string,
-    updated: { status: string; mark: string; feedback: string; notice: string }
-  ) => {
-    await api.gradeSubmission(exerciseRefId, memberId, {
-      member_id: memberId,
-      ass_id: selectedTaAssId || undefined,
-      status: updated.status,
-      mark: updated.mark || undefined,
-      feedback: updated.feedback,
-      notice: updated.notice,
-      rtoken: taSubmissionsData?.rtoken,
-    });
-
-    const k = getEditKey(memberId);
-    setLocalEdits((prev) => ({
-      ...prev,
-      [k]: {
-        ...updated,
-        isDirty: false,
-      },
-    }));
-
-    setTaSubmissionsData((prev) => {
-      if (!prev) return prev;
-      const updatedData = {
-        ...prev,
-        submissions: prev.submissions.map((s) => {
-          if (s.member_id === memberId) {
-            return {
-              ...s,
-              passed_status: updated.status,
-              mark: updated.mark,
-              feedback: updated.feedback,
-              notice: updated.notice,
-            };
-          }
-          return s;
-        }),
-      };
-      const cacheKey = `${exerciseRefId}_${selectedTaAssId || 'default'}`;
-      submissionsCacheRef.current[cacheKey] = updatedData;
-      cache.setCachedExerciseSubmissions(exerciseRefId, selectedTaAssId || undefined, updatedData);
-      return updatedData;
-    });
-
-    setSavedSuccessId(memberId);
-    setTimeout(() => setSavedSuccessId(null), 2500);
-
-    // Trigger modeless feedback toast
-    const sub = taSubmissionsData?.submissions.find((s) => s.member_id === memberId);
-    const isNotGradedFilter = taGradeFilter.includes('not_graded');
-    const isNowGraded = ['passed', 'failed'].includes(updated.status) || Boolean(updated.mark && updated.mark.trim());
-    setGradingFeedback({
-      id: `toast_${Date.now()}`,
-      memberId,
-      studentName: sub?.student_name || t("Einreichung"),
-      teamId: sub?.team_id,
-      status: updated.status,
-      mark: updated.mark || undefined,
-      wasFilteredOut: isNotGradedFilter && isNowGraded,
-    });
-  };
+  const handleSaveFromModal = (memberId: string, updated: GradeDraft) => saveGrade(memberId, updated);
 
   const handleRefresh = useCallback(() => {
     loadOverview(true);
+    feedbackFilesCache.invalidate(exerciseRefId);
+    setFeedbackFileRefresh(value => value + 1);
     if (activeTab === 'ta_grading') {
       loadTaSubmissions(selectedTaAssId || undefined, false, true);
     } else if (activeTab === 'info') {
@@ -1534,7 +1572,7 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
           type="button"
           onClick={() => {
             setTaGradeFilter([]);
-            localStorage.setItem('ilias_ta_filter_grade', JSON.stringify([]));
+            localStorage.setItem(filterGradeKey, JSON.stringify([]));
           }}
           className={`rounded-lg px-2 py-1 text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
             taGradeFilter.length === 0
@@ -2234,7 +2272,7 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
             onResetFilter={() => {
               handleSetSubmissionFilter('all');
               setTaGradeFilter([]);
-              localStorage.setItem('ilias_ta_filter_grade', JSON.stringify([]));
+              localStorage.setItem(filterGradeKey, JSON.stringify([]));
             }}
           />
 
@@ -2263,6 +2301,7 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
             <div className="space-y-3">
               {filteredTaSubmissions.map((sub) => {
                 const subAssKey = getEditKey(sub.member_id);
+                const feedbackKey = getSaveKey(sub.member_id);
                 const edit = localEdits[subAssKey] || {
                   status: sub.passed_status || 'not_graded',
                   mark: sub.mark || '',
@@ -2270,8 +2309,8 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
                   notice: sub.notice || '',
                   isDirty: false,
                 };
-                const isSaving = savingMemberId === sub.member_id;
-                const isSaved = savedSuccessId === sub.member_id;
+                const isSaving = entrySaveStates[getSaveKey(sub.member_id)] === 'pending';
+                const isSaved = entrySaveStates[getSaveKey(sub.member_id)] === 'saved';
                 const hasSubmitted = Boolean(
                   sub.download_url ||
                   (sub.files && sub.files.length > 0) ||
@@ -2537,12 +2576,12 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
                               <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-400">
                                 {t("Korrektur per Datei")}
                               </span>
-                              {rowFeedbackFiles[subAssKey] && rowFeedbackFiles[subAssKey].length > 0 && (
+                              {rowFeedbackFiles[feedbackKey] && rowFeedbackFiles[feedbackKey].length > 0 && (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 dark:bg-indigo-900/60 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
                                   <FileText className="h-3 w-3" />
                                   <span>
-                                    {rowFeedbackFiles[subAssKey].length}{' '}
-                                    {rowFeedbackFiles[subAssKey].length === 1
+                                    {rowFeedbackFiles[feedbackKey].length}{' '}
+                                    {rowFeedbackFiles[feedbackKey].length === 1
                                       ? t("Datei")
                                       : t("Dateien")}
                                   </span>
@@ -2582,14 +2621,18 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
                             </div>
                           </div>
 
+                          {feedbackFileErrors[feedbackKey] && <ErrorNotice
+                            message={feedbackFileErrors[feedbackKey]}
+                            onRetry={() => retryFeedbackFiles(sub.member_id)}
+                            retryDisabled={loadingFeedbackFilesFor[feedbackKey]} />}
                           {/* Uploaded Feedback Files List */}
-                          {loadingFeedbackFilesFor[subAssKey] && !rowFeedbackFiles[subAssKey] ? (
+                          {loadingFeedbackFilesFor[feedbackKey] && !rowFeedbackFiles[feedbackKey] ? (
                             <div className="p-2.5 text-xs text-slate-400 dark:text-slate-500 flex items-center gap-2 rounded-xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800/80">
                               <span>{t("Lade Korrekturdateien aus ILIAS...")}</span>
                             </div>
-                          ) : rowFeedbackFiles[subAssKey] && rowFeedbackFiles[subAssKey].length > 0 ? (
+                          ) : rowFeedbackFiles[feedbackKey] && rowFeedbackFiles[feedbackKey].length > 0 ? (
                             <div className="space-y-1.5">
-                              {rowFeedbackFiles[subAssKey].map((ff) => (
+                              {rowFeedbackFiles[feedbackKey].map((ff) => (
                                 <div
                                   key={ff.id}
                                   className="flex items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/80 p-2 text-xs"
@@ -2677,7 +2720,7 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
                                 <span className="font-semibold text-indigo-700 dark:text-indigo-300">
                                   {t("Datei hier loslassen zum Hochladen...")}
                                 </span>
-                              ) : rowFeedbackFiles[subAssKey] && rowFeedbackFiles[subAssKey].length > 0 ? (
+                              ) : rowFeedbackFiles[feedbackKey] && rowFeedbackFiles[feedbackKey].length > 0 ? (
                                 <span>{t("Weitere Korrekturdatei per Drag & Drop hierher ziehen oder auswählen.")}</span>
                               ) : sub.evaluation_by_file_url ? (
                                 <span>{t("Korrekturdatei per Drag & Drop hierher ziehen oder Button nutzen.")}</span>
@@ -2703,7 +2746,7 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
                                     <span>
                                       {uploadingMemberId === sub.member_id
                                         ? t("Lädt...")
-                                        : rowFeedbackFiles[subAssKey] && rowFeedbackFiles[subAssKey].length > 0
+                                        : rowFeedbackFiles[feedbackKey] && rowFeedbackFiles[feedbackKey].length > 0
                                         ? t("Datei hinzufügen")
                                         : t("Datei hochladen")}
                                     </span>
@@ -2782,22 +2825,19 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
 
                       {/* Right: Save Button */}
                       <div className="flex md:flex-col justify-end items-end gap-2 shrink-0">
-                        <button
+                        <Button
                           type="button"
                           onClick={() => handleSaveSubmission(sub.member_id)}
-                          disabled={isSaving || isLoadingTaSubmissions}
+                          loading={isSaving}
+                          disabled={isLoadingTaSubmissions}
+                          data-member-id={sub.member_id}
+                          data-save-state={isSaving ? 'pending' : isSaved ? 'saved' : 'idle'}
                           title={isLoadingTaSubmissions ? t("Aktualisierung läuft... Bitte warten") : t("Speichern")}
-                          className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white shadow-sm transition cursor-pointer ${
-                            isSaved
-                              ? 'bg-emerald-600'
-                              : edit.isDirty
-                              ? 'bg-indigo-600 hover:bg-indigo-700'
-                              : 'bg-slate-700 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 border dark:border-slate-700'
-                          } disabled:opacity-50 disabled:cursor-not-allowed`}
+                          variant="primary"
+                          className="submission-card-save gap-1.5 px-4 py-2 text-xs font-bold shadow-sm"
                         >
                           {isSaving ? (
                             <>
-                              <RefreshCw className="h-3.5 w-3.5 animate-spin" />
                               <span>{t("Speichern...")}</span>
                             </>
                           ) : isLoadingTaSubmissions ? (
@@ -2806,7 +2846,7 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
                             </>
                           ) : isSaved ? (
                             <>
-                              <Check className="h-3.5 w-3.5 text-white" />
+                              <Check className="h-3.5 w-3.5" />
                               <span>{t("Gespeichert!")}</span>
                             </>
                           ) : (
@@ -2815,7 +2855,7 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
                               <span>{t("Speichern")}</span>
                             </>
                           )}
-                        </button>
+                        </Button>
                         {edit.isDirty && (
                           <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400">
                             {t("Ungespeichert")}
@@ -2844,18 +2884,23 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
       {/* Submission Detail Modal (TA view "i" / Details button, closes on outside click and ESC) */}
       {detailModalSubmission && (
         <SubmissionDetailModal
+          key={getSaveKey(detailModalSubmission.member_id)}
           submission={detailModalSubmission}
           exerciseTitle={overviewData?.title}
           assignmentTitle={
             taAssignmentsList.find((a) => a.ass_id === selectedTaAssId)?.title
           }
           exerciseRefId={exerciseRefId}
-          assId={selectedTaAssId || undefined}
+          assId={currentAssKey === 'default' ? undefined : currentAssKey}
           isUpdating={isLoadingTaSubmissions}
+          savePending={entrySaveStates[getSaveKey(detailModalSubmission.member_id)] === 'pending'}
           initialEdit={localEdits[getEditKey(detailModalSubmission.member_id)]}
-          initialFeedbackFiles={rowFeedbackFiles[getEditKey(detailModalSubmission.member_id)]}
+          initialFeedbackFiles={rowFeedbackFiles[getSaveKey(detailModalSubmission.member_id)]}
           onFeedbackFilesChange={(memberId, files) => {
-            setRowFeedbackFiles((prev) => ({ ...prev, [getEditKey(memberId)]: files }));
+            if (visibleSaveContext.current !== renderedContext) return;
+            const key = getSaveKey(memberId);
+            setFeedbackFileErrors(prev => { const next = { ...prev }; delete next[key]; return next; });
+            setRowFeedbackFiles((prev) => ({ ...prev, [key]: files }));
           }}
           onSave={handleSaveFromModal}
           onClose={() => setDetailModalSubmission(null)}
@@ -2876,6 +2921,8 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
           isOpen={isReturnFeedbackModalOpen}
           onClose={() => setIsReturnFeedbackModalOpen(false)}
           onSuccess={() => {
+            feedbackFilesCache.invalidate(exerciseRefId);
+            setFeedbackFileRefresh(value => value + 1);
             loadTaSubmissions(selectedTaAssId || undefined, false, true);
           }}
         />

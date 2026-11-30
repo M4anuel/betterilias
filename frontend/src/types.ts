@@ -27,7 +27,7 @@ export interface SidebarOrderItem {
   title?: string;
 }
 
-export type SidebarDefaultNavItem = 'semester' | 'calendar' | 'my_courses' | 'repository';
+export type SidebarDefaultNavItem = 'semester' | 'calendar' | 'my_courses' | 'repository' | 'feature_requests' | 'unisport';
 
 export interface DashboardResponse {
   courses: CourseItem[];
@@ -100,6 +100,7 @@ export interface PodcastEpisode {
   uploaded_at?: string | null;
   presenter?: string;
   location?: string;
+  preview_image?: string | null;
   stream_url?: string;
   status: string; // 'available' | 'scheduled'
 }

@@ -1,5 +1,7 @@
-import { useEffect, useRef } from 'react';
-import { FileSearch, X } from 'lucide-react';
+import { useState } from 'react';
+import { DialogShell } from './ui/DialogShell';
+import { FeedbackBanner } from './ui/FeedbackBanner';
+import { Button } from './ui/Button';
 import { t, useLanguage } from '../lib/i18n';
 import type { TranslationKey } from '../lib/i18n';
 import { clearDiagnosticNotice, decideDiagnostic, dismissDiagnostic, useDiagnosticConsent } from '../lib/diagnosticReports';
@@ -7,45 +9,117 @@ import { clearDiagnosticNotice, decideDiagnostic, dismissDiagnostic, useDiagnost
 export function DiagnosticConsent() {
   useLanguage();
   const state = useDiagnosticConsent();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const previousFocus = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    if (!state.capture) return;
-    previousFocus.current = document.activeElement as HTMLElement;
-    dialog.current?.showModal();
-    return () => {
-      dialog.current?.close();
-      if (previousFocus.current?.isConnected) previousFocus.current.focus();
-    };
-  }, [state.capture?.capture_id]);
-  const button = 'min-h-11 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-500 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100';
-  if (!state.capture) return state.saved ? <div role="status" className="fixed bottom-5 left-1/2 z-[70] flex w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 items-center gap-3 rounded-xl border border-teal-200 bg-white p-4 text-sm text-slate-800 shadow-lg dark:border-teal-800 dark:bg-slate-900 dark:text-slate-100">
-    <span className="min-w-0 flex-1">{t('reports.saved')}</span><button type="button" onClick={clearDiagnosticNotice} aria-label={t('Schliessen')} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg"><X size={18} /></button>
-  </div> : null;
-  return <dialog ref={dialog} aria-labelledby="diagnostic-consent-title" aria-describedby="diagnostic-consent-description"
-    onCancel={event => { event.preventDefault(); dismissDiagnostic(); }}
-    className="m-auto max-h-[90dvh] w-[min(34rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-black/60 open:flex open:flex-col dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
-    <div className="flex shrink-0 items-start gap-3 px-5 pt-4 pb-2"><FileSearch className="mt-1 shrink-0 text-teal-600 dark:text-teal-400" size={24} aria-hidden="true" />
-      <h2 id="diagnostic-consent-title" className="min-w-0 flex-1 text-lg font-bold">{t('reports.prompt_title')}</h2>
-      <button type="button" disabled={state.busy} onClick={dismissDiagnostic} aria-label={t('Schliessen')} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"><X size={20} /></button>
-    </div>
-    <div tabIndex={0} role="region" aria-label={t('reports.details')} className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-4">
-    <p id="diagnostic-consent-description" className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">{t('reports.prompt_intro')}</p>
-    <p className="mt-3 text-sm leading-relaxed">{t('reports.operator', { name: state.capture.disclosure.operator_name || t('reports.local_operator') })}</p>
-    <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{t('reports.pending_hint')}</p>
-    <ul className="mt-4 list-disc space-y-2 pl-5 text-sm leading-relaxed text-slate-600 dark:text-slate-300"><li>{t('reports.included')}</li><li>{t('reports.excluded')}</li><li>{t('reports.retention')}</li></ul>
-    <p className="mt-4 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{t('reports.preference_hint')}</p>
-    {state.capture.disclosure.privacy_url && <a href={state.capture.disclosure.privacy_url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-teal-700 underline dark:text-teal-300">{t('reports.privacy_notice')}</a>}
-    <p className="mt-3 break-all font-mono text-xs text-slate-500 dark:text-slate-400">{t('reports.code', { code: state.capture.code })}</p>
-    </div>
-    <div className="shrink-0 border-t border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
-    {state.error && <p role="alert" className="mt-4 text-sm text-amber-700 dark:text-amber-300">{t(state.error as TranslationKey)}</p>}
-    {state.busy && <p role="status" className="mt-4 text-sm">{t('reports.sending')}</p>}
-    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
-      <button type="button" autoFocus disabled={state.busy} className={button} onClick={dismissDiagnostic}>{t('reports.no')}</button>
-      <button type="button" disabled={state.busy} className={button} onClick={() => void decideDiagnostic('once')}>{t('reports.once')}</button>
-      <button type="button" disabled={state.busy} className={button + ' col-span-2 sm:col-span-1'} onClick={() => void decideDiagnostic('always')}>{t('reports.always')}</button>
-    </div>
-    </div>
-  </dialog>;
+  const [shareUpstream, setShareUpstream] = useState(true);
+
+  if (!state.capture) {
+    return state.saved ? (
+      <FeedbackBanner
+        message={t('reports.saved')}
+        onDismiss={clearDiagnosticNotice}
+        className="fixed bottom-5 left-1/2 z-[70] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 shadow-lg"
+      />
+    ) : null;
+  }
+
+  const isSelfHosted = Boolean(state.capture.disclosure.self_hosted);
+  const canShareUpstream = Boolean(state.capture.disclosure.can_share_upstream);
+  const appVersion = state.capture.disclosure.app_version || '1.0.0';
+
+  return (
+    <DialogShell
+      titleId="diagnostic-consent-title"
+      title={t('reports.prompt_title')}
+      aria-describedby="diagnostic-consent-description"
+      closeDisabled={state.busy}
+      onRequestClose={dismissDiagnostic}
+      size="small"
+      footer={
+        <>
+          {state.error && (
+            <p role="alert" className="mb-3 text-sm text-amber-700 dark:text-amber-300">
+              {t(state.error as TranslationKey)}
+            </p>
+          )}
+          {state.busy && <p role="status" className="mb-3 text-sm">{t('reports.sending')}</p>}
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <Button autoFocus disabled={state.busy} onClick={dismissDiagnostic}>
+              {t('reports.no')}
+            </Button>
+            <Button disabled={state.busy} onClick={() => void decideDiagnostic('once', canShareUpstream && shareUpstream)}>
+              {t('reports.once')}
+            </Button>
+            <Button
+              disabled={state.busy}
+              className="col-span-2 sm:col-span-1"
+              onClick={() => void decideDiagnostic('always', canShareUpstream && shareUpstream)}
+            >
+              {t('reports.always')}
+            </Button>
+          </div>
+        </>
+      }
+    >
+      <div tabIndex={0} role="region" aria-label={t('reports.details')} className="min-h-0">
+        {isSelfHosted && (
+          <div className="mt-2 mb-3">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-800">
+              {t('reports.self_hosted_badge')} · v{appVersion}
+            </span>
+          </div>
+        )}
+
+        <p id="diagnostic-consent-description" className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+          {t('reports.prompt_intro')}
+        </p>
+        <p className="mt-3 text-sm leading-relaxed">
+          {t('reports.operator', { name: state.capture.disclosure.operator_name || t('reports.local_operator') })}
+        </p>
+
+        {canShareUpstream && (
+          <label className="mt-3.5 flex items-start gap-2.5 rounded-lg border border-teal-200/80 dark:border-teal-900/80 bg-teal-50/60 dark:bg-teal-950/30 p-2.5 text-xs cursor-pointer">
+            <input
+              type="checkbox"
+              checked={shareUpstream}
+              onChange={(e) => setShareUpstream(e.target.checked)}
+              disabled={state.busy}
+              className="mt-0.5 rounded text-teal-600 focus:ring-teal-500"
+            />
+            <span className="text-slate-700 dark:text-slate-300 leading-snug">
+              <strong className="block font-semibold text-teal-900 dark:text-teal-200">
+                {t('reports.share_with_betterilias')}
+              </strong>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 block">
+                {t('reports.share_with_betterilias_hint', { version: appVersion })}
+              </span>
+            </span>
+          </label>
+        )}
+
+        <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+          {t('reports.pending_hint')}
+        </p>
+        <ul className="mt-4 list-disc space-y-2 pl-5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+          <li>{t('reports.included')}</li>
+          <li>{t('reports.excluded')}</li>
+          <li>{t('reports.retention')}</li>
+        </ul>
+        <p className="mt-4 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+          {t('reports.preference_hint')}
+        </p>
+        {state.capture.disclosure.privacy_url && (
+          <a
+            href={state.capture.disclosure.privacy_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-teal-700 underline dark:text-teal-300"
+          >
+            {t('reports.privacy_notice')}
+          </a>
+        )}
+        <p className="mt-3 break-all font-mono text-xs text-slate-500 dark:text-slate-400">
+          {t('reports.code', { code: state.capture.code })}
+        </p>
+      </div>
+    </DialogShell>
+  );
 }

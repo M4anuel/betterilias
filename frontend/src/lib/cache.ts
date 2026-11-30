@@ -100,10 +100,31 @@ export const cache = {
   // --- Multi-Tenant Session ID ---
   getSessionId(): string | null {
     try {
+      // Older installed Companions can overwrite the storage key at document
+      // startup. Keep the explicit UniBE selection before any cache renders.
+      if (localStorage.getItem('betterilias_ilias_source') === 'unisport') {
+        const selected = localStorage.getItem('betterilias_unibe_selected_session');
+        if (selected && /^[A-Za-z0-9_-]{43}$/.test(selected)) return selected;
+        const owner = localStorage.getItem('betterilias_cache_owner');
+        if (owner) return owner;
+      }
       return localStorage.getItem(SESSION_ID_KEY) || inMemorySessionId;
     } catch {
       return inMemorySessionId;
     }
+  },
+
+  acceptSessionSync(sessionId: string, source?: 'unisport') {
+    try {
+      if(localStorage.getItem('betterilias_logout_paused')==='1')return false;
+      if (source !== 'unisport' && localStorage.getItem('betterilias_ilias_source') === 'unisport') {
+        const selected = cache.getSessionId();
+        if (selected) cache.setSessionId(selected);
+        return false;
+      }
+    } catch { /* Storage may be unavailable. */ }
+    cache.setSessionId(sessionId);
+    return true;
   },
 
   setSessionId(sessionId: string | null) {
@@ -123,6 +144,7 @@ export const cache = {
       } else {
         localStorage.removeItem(SESSION_ID_KEY);
       }
+      localStorage.removeItem('betterilias_unibe_selected_session');
     } catch (e) {
       console.error('Failed to update session ID');
     }
@@ -140,6 +162,16 @@ export const cache = {
       }
       localStorage.removeItem(LAST_OPENED_KEY);
     } catch { /* Storage can be disabled in private browsers. */ }
+  },
+
+  getUnisportAutoSignInEnabled(): boolean {
+    try { return localStorage.getItem('betterilias_unisport_auto_sign_in') === 'true'; }
+    catch { return false; }
+  },
+
+  setUnisportAutoSignInEnabled(enabled: boolean) {
+    localStorage.setItem('betterilias_unisport_auto_sign_in', String(enabled));
+    window.dispatchEvent(new Event('betterilias-unisport-settings-changed'));
   },
 
   // --- ILIAS Saver & Cache Timestamping ---
@@ -561,7 +593,7 @@ export const cache = {
       if (!raw) return [];
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        const valid = new Set<SidebarDefaultNavItem>(['semester', 'calendar', 'my_courses', 'repository']);
+        const valid = new Set<SidebarDefaultNavItem>(['semester', 'calendar', 'my_courses', 'repository', 'feature_requests', 'unisport']);
         return parsed.filter((item): item is SidebarDefaultNavItem => valid.has(item));
       }
       return [];
@@ -572,7 +604,7 @@ export const cache = {
 
   setHiddenSidebarNavItems(items: SidebarDefaultNavItem[], semester?: string) {
     try {
-      const valid = new Set<SidebarDefaultNavItem>(['semester', 'calendar', 'my_courses', 'repository']);
+      const valid = new Set<SidebarDefaultNavItem>(['semester', 'calendar', 'my_courses', 'repository', 'feature_requests', 'unisport']);
       const filtered = items.filter(item => valid.has(item));
       const key = semester ? `${HIDDEN_SIDEBAR_NAV_KEY}_${semester}` : HIDDEN_SIDEBAR_NAV_KEY;
       if (filtered.length > 0) {
@@ -604,6 +636,8 @@ export const cache = {
       case 'calendar': return 'Calendar';
       case 'my_courses': return 'Users';
       case 'repository': return 'Library';
+      case 'unisport': return 'Dumbbell';
+      case 'feature_requests': return 'Megaphone';
       default: return 'LayoutGrid';
     }
   },
@@ -622,6 +656,8 @@ export const cache = {
       case 'calendar': return t('calendar.sidebar_nav');
       case 'my_courses': return t('my_courses.title');
       case 'repository': return t('Magazin');
+      case 'unisport': return t('unisport.title');
+      case 'feature_requests': return t('requests.title');
       default: return id;
     }
   },
@@ -1455,7 +1491,9 @@ export const cache = {
 cache.setSessionId(cache.getSessionId());
 window.addEventListener('storage', event => {
   if (event.key === SESSION_ID_KEY) {
-    inMemorySessionId = event.newValue?.trim() || null;
+    const selected = cache.getSessionId();
+    if (selected === inMemorySessionId) return;
+    inMemorySessionId = selected;
     cache.invalidateSessionRequests();
   }
 });

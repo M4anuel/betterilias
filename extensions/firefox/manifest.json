@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BetterIlias Companion",
-  "version": "1.0.0",
+  "version": "1.7.1",
   "description": "__MSG_description__",
   "browser_specific_settings": {
     "gecko": {
@@ -9,40 +9,64 @@
       "strict_min_version": "140.0",
       "data_collection_permissions": {
         "required": [
-          "authenticationInfo"
+          "authenticationInfo",
+          "websiteContent",
+          "personallyIdentifyingInfo"
         ]
       }
+    },
+    "gecko_android": {
+      "strict_min_version": "142.0"
     }
   },
   "permissions": [
     "cookies",
     "storage",
     "alarms",
-    "tabs"
+    "tabs",
+    "webRequest"
   ],
   "host_permissions": [
     "https://ilias.unibe.ch/*",
     "http://localhost/*",
-    "http://127.0.0.1/*"
+    "http://127.0.0.1/*",
+    "https://login.eduid.ch/*",
+    "https://www.zssw.unibe.ch/*",
+    "https://betterilias.ch/*"
   ],
   "background": {
     "scripts": [
       "i18n.js",
       "toolbar.js",
       "request.js",
-      "background.js"
+      "background.js",
+      "unisport.js",
+      "unisport-participants.js",
+      "language.js",
+      "logout.js",
+      "unibe.js"
     ]
   },
   "icons": {
     "16": "icon16.png",
+    "32": "icon32.png",
     "48": "icon48.png",
-    "128": "icon128.png"
+    "64": "icon64.png",
+    "120": "icon120.png",
+    "128": "icon128.png",
+    "152": "icon152.png",
+    "167": "icon167.png",
+    "180": "icon180.png",
+    "256": "icon256.png",
+    "512": "icon512.png",
+    "1024": "icon1024.png"
   },
   "action": {
     "default_popup": "popup.html",
     "default_title": "__MSG_title__",
     "default_icon": {
       "16": "icon16.png",
+      "32": "icon32.png",
       "48": "icon48.png",
       "128": "icon128.png"
     }
@@ -51,10 +75,30 @@
     {
       "matches": [
         "http://localhost/*",
-        "http://127.0.0.1/*"
+        "http://127.0.0.1/*",
+        "https://betterilias.ch/*"
       ],
       "js": [
         "content.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://login.eduid.ch/*"
+      ],
+      "js": [
+        "unisport-callback-page.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://login.eduid.ch/*"
+      ],
+      "js": [
+        "unisport-callback.js"
       ],
       "run_at": "document_start"
     }

@@ -1,7 +1,8 @@
 import httpx
+import asyncio
 import logging
 import sqlite3
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -24,9 +25,22 @@ from backend.api.routes import user_state
 from backend.diagnostic_reports import ReportMiddleware, problem
 from backend.diagnostic_metadata import APP_VERSION, register_routes
 from backend import activity
+from backend.api.routes import feature_requests
+from backend.api.routes import unisport
+from backend.api.routes import unibe
 
 configure_logging()
 logger = logging.getLogger("ilias.main")
+
+
+async def activity_maintenance():
+    while True:
+        await asyncio.sleep(300)
+        if (settings.observability_path / 'activity.sqlite3').exists():
+            try:
+                await asyncio.to_thread(activity.prune)
+            except (OSError, sqlite3.Error) as exc:
+                emit('runtime.error', component='server', error=exc)
 
 
 @asynccontextmanager
@@ -38,9 +52,21 @@ async def lifespan(app):
             activity.prune()
         except (OSError, sqlite3.Error) as exc:
             emit('runtime.error', component='server', error=exc)
+    maintenance = asyncio.create_task(activity_maintenance())
+    autosign_task = None
+    if settings.unisport_enabled:
+        from backend.services.unisport_autosign import autosign_worker
+        autosign_task = asyncio.create_task(autosign_worker())
     try:
         yield
     finally:
+        if autosign_task is not None:
+            autosign_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await autosign_task
+        maintenance.cancel()
+        with suppress(asyncio.CancelledError):
+            await maintenance
         emit('worker.stopped')
         shutdown()
 
@@ -55,6 +81,7 @@ app = FastAPI(
     openapi_url='/openapi.json' if settings.app_env == 'development' else None,
 )
 app.add_middleware(LanguageMiddleware)
+app.add_middleware(feature_requests.CommunityBodyLimit)
 app.add_middleware(DiagnosticMiddleware)
 app.add_middleware(ReportMiddleware)
 
@@ -183,6 +210,8 @@ async def httpx_network_handler(request: Request, exc: httpx.NetworkError):
 
 # Register API Routes
 app.include_router(auth.router, prefix="/api")
+app.include_router(unisport.router, prefix="/api")
+app.include_router(unibe.router, prefix="/api")
 app.include_router(dashboard.router, prefix="/api")
 app.include_router(materials.router, prefix="/api")
 app.include_router(exercises.router, prefix="/api")
@@ -191,7 +220,10 @@ app.include_router(calendar.router, prefix="/api")
 app.include_router(system.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
 app.include_router(diagnostics.router, prefix="/api")
+app.include_router(diagnostics.router, prefix="/api")
 app.include_router(user_state.router, prefix="/api")
+app.include_router(feature_requests.router, prefix="/api")
+app.include_router(feature_requests.admin_router, prefix="/api")
 
 
 @app.get("/health")

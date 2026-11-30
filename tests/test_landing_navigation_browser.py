@@ -39,6 +39,15 @@ def test_landing_course_navigation_matches_url_and_history(local_site, language,
         # First-time visits show the landing page until a destination is selected.
         page.goto(local_site, wait_until='domcontentloaded')
         pw.expect(hero).to_be_visible()
+        images = page.locator('img[src$=".jpg"]')
+        assert images.count() > 0
+        assert images.evaluate_all("""async images => {
+            await Promise.all(images.map(image => {
+                image.loading = 'eager';
+                return image.decode();
+            }));
+            return images.every(image => image.naturalWidth > 0);
+        }""")
         open_course(1280)
         for index, (width, height) in enumerate([(320, 740), (390, 844), (430, 900), (768, 1024), (1280, 900), (1440, 766), (844, 390)]):
             page.set_viewport_size(dict(width=width, height=height))

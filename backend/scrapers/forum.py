@@ -94,18 +94,24 @@ def parse_forum_overview(html, ref_id):
             if not tid.isdecimal() or tid in parsed.thread_urls: continue
             item = node.find_parent(class_='il-item') or node.parent
             actions = {p.get('cmd','').lower(): u for _,u,p in links(item, ref_id) if p.get('thr_pk') == tid}
+            if 'make_topics_non_sticky' in actions:
+                actions['unmakesticky'] = actions['make_topics_non_sticky']
             properties = {}
             for name in item.select('.il-item-property-name'):
                 value = name.find_next_sibling(class_='il-item-property-value')
                 if value: properties[name.get_text(' ',strip=True).lower()] = value.get_text(' ',strip=True)
             title = node.get_text(' ',strip=True)
             closed = 'reopen' in actions or bool(re.search(r'\((closed|geschlossen)\)',title,re.I))
-            sticky = 'unmakesticky' in actions or 'makestickynot' in actions
+            sticky = ('unmakesticky' in actions or 'makestickynot' in actions or
+                      properties.get('relevance', properties.get('relevanz', '')).casefold() in ('sticky', 'angeheftet', 'angepinnt'))
             title = re.sub(r'\s*\((closed|geschlossen)\)\s*$', '', title, flags=re.I)
             count = properties.get('posts', properties.get('beiträge','0'))
             number=re.match(r'\s*([\d.,]+)',count)
+            visits = properties.get('visits', properties.get('aufrufe', properties.get('besuche', '')))
+            visit_number = re.match(r'\s*([\d.,\u2019\' ]+)', visits)
             data.threads.append(ForumThread(id=tid,title=title,author=properties.get('created by',properties.get('erstellt von','')),
                 last_post=properties.get('latest post',properties.get('letzter beitrag','')),post_count=int(re.sub(r'\D','',number[1]) or '0') if number else 0,
+                view_count=int(re.sub(r'\D','',visit_number[1])) if visit_number and re.search(r'\d',visit_number[1]) else None,
                 closed=closed,sticky=sticky,unread=bool(item.select_one('.il-item-notification, [class*=unread]') or re.search(r'\b(new|neu|ungelesen|unread)\b',count,re.I)),
                 actions=[c for c in ('close','reopen','makesticky','unmakesticky') if c in actions] + (['delete'] if 'confirmdeletethreads' in actions else [])))
             parsed.thread_urls[tid] = url; parsed.actions[tid] = actions

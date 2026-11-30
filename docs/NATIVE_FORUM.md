@@ -1,14 +1,27 @@
-# Native forums
+# Native Course Forums
 
-Forum material cards and pinned forum links open an in-app repository container
-(`?course=<course>&folder=<forum>`). Its `container_type: "frm"` selects the forum
-workspace. Course navigation and browser Back retain the existing history flow.
+BetterIlias provides a responsive, in-app forum workspace that allows students and lecturers to read, search, author, and reply to native ILIAS course discussions without leaving BetterIlias or losing their active workspace context.
 
-The workspace shows threads on the left and the selected conversation on the
-right. On phones it shows one pane at a time, with a Back to threads control.
+---
+
+## 1. Capabilities & Feature Matrix
+
+| Capability | What BetterIlias Does | Technical Guarantee |
+| :--- | :--- | :--- |
+| **Two-Pane Workspace** | Left pane displays thread listings with visit counts and latest activity; right pane displays the active discussion conversation. | Adapts responsively: two panes on desktop; single-pane with instant "Back to threads" on mobile. |
+| **Rich Reply & Thread Composer** | Embedded rich-text composer with formatting toolbar, file attachments, and notification toggles. | Stays contained within the visible viewport; does not obscure messages while typing. |
+| **Pinned / Sticky Topics** | Highlights sticky threads with pinned badges and fixed top placement. | Maps to native ILIAS `unmakesticky` / `makesticky` actions. |
+| **Thread Search & Filtering** | Instant client-side search filtering threads by subject and author name. | Search bar expands smoothly on focus without pushing action buttons off-screen. |
+| **ILIAS 9 Profile Pictures** | Proxies and renders native user avatars. | Supports opaque signed FileDelivery tokens (`/src/FileDelivery/deliver.php/<token>`); missing avatars fall back to neutral icons. |
+| **Optimistic Draft Caching** | Caches uncommitted post drafts locally in browser memory. | Background refreshes, window resizing, and theme switches never wipe unsaved editor text. |
+
+---
+
+## 2. Interface and Navigation (How-To)
 Posts use the existing 68ch prose limit, with a 72ch outer message bubble. Wide
 code/tables get labelled, keyboard-focusable scrolling regions. Live native
-profile photos use authenticated resource downloads; missing photos use initials.
+profile photos use authenticated resource downloads; missing photos use a neutral
+person icon.
 Names, lecturer content and dates are preserved; known relative date labels are
 localized. Thread search filters the current native listing page.
 
@@ -20,14 +33,46 @@ editing text blocks. Failed background reads retain the cached content. Successf
 writes invalidate the forum's other cached views; logout/account changes clear
 the forum cache with the other private page caches.
 
-The header uses `CompactBreadcrumbs` and the normal page-management toggle.
-There is no separate Conversations tab. The reply composer stays inside the
-viewport-sized forum workspace, with reachable cancel/publish actions and a
-compact editor; on phones it replaces the message list while composing. File
+The header uses `CompactBreadcrumbs` and the normal page-management toggle,
+without a duplicate course Back button or Forum eyebrow. Search and the compact
+New thread button share a row; focused search expands across that row without
+removing the keyboard-accessible creation button. Thread metadata separates post
+counts, the native latest-post timestamp and visits with dividers; visits use an
+eye icon and a localized accessible label. Missing visit counts are not invented.
+Pinned threads sort above other threads and retain a teal background, border and
+pin icon even when unselected. Native `make_topics_non_sticky` actions map to the
+public `unmakesticky` action; the read-only native Relevance/Sticky property also
+identifies pinned threads. Forum material rows use the standard compact title/icon
+sizes and transparent resting border instead of a separate outlined card style.
+
+The reply composer stays inside the viewport-sized workspace. Its header and
+publish row are ordinary, non-overlapping flex regions around one scrolling form
+body. On phones it replaces the message list while composing. File
 selection/drop handling is shared with course uploads in `FileDropzone.tsx`.
+The form uses a 72ch message column beside notifications and attachments when
+the composer is at least 48rem wide; narrower panes stack the same mounted fields.
 Post subjects remain visible even when a body contains only invisible Unicode
-format characters. Clicking a subject or native `selectPost`/post link highlights
-the post locally instead of navigating to ILIAS.
+format characters, as bold headings rather than coloured/underlined links.
+Native `selectPost`/post links highlight the post locally instead of navigating
+to ILIAS.
+
+Editing replaces the message body with `InstructionEditor` at the same width.
+Its formatting toolbar sits directly above the textbox; the subject can be
+expanded for editing. Cached text is editable immediately while the native edit
+form is inspected. Save waits for that inspection, and late form responses only
+reconcile untouched fields. Preparation errors can be retried without discarding
+typing; cancellation/account changes invalidate pending preparation results.
+There is no disappearing preparation paragraph between the editor and its action
+row, so readiness changes do not move Save/Cancel.
+
+ILIAS 9 profile pictures can use an opaque signed FileDelivery URL rather than
+a `.jpg` resource. The proxy admits only the exact native
+`/src/FileDelivery/deliver.php/<base64url-token>` endpoint without query parameters,
+in addition to existing static image resources. The format follows the upstream
+[avatar resolver](https://github.com/ILIAS-eLearning/ILIAS/blob/release_9/Services/User/classes/Avatar/class.ilUserAvatarResolver.php)
+and [FileDelivery service](https://github.com/ILIAS-eLearning/ILIAS/blob/release_9/src/FileDelivery/Services.php).
+Saved-browser `_files/file` paths do not reveal their original signed URL and are
+not treated as live resources or copied into public application assets.
 
 ## Implemented interactions
 
@@ -73,6 +118,17 @@ POST, a retry reconciles readback without dispatching it again. Dispatched
 receipts do not expire automatically; deleting them could permit a duplicate
 write. Native paginated reconciliation is bounded to 100 pages and fails closed
 if a result cannot be uniquely confirmed.
+Post confirmation makes up to three read-only checks (150/350 ms pauses between
+checks) when the freshly saved thread/post is not yet visible. A dispatched native
+POST is never repeated by these checks. Comparison preserves actual word/paragraph
+boundaries while tolerating native inline-formatting, Unicode and whitespace
+normalisation; ambiguous or persistently different posts remain uncertain.
+
+The reported post and pin failures were located in private diagnostic evidence as
+`WRITE_INCOMPLETE` after dispatch, during readback verification. The pin dump
+reproduces the missed native unpin command. Reports deliberately contain no post
+body, so the exact text difference in the original failed creation cannot be
+reconstructed from them; stale-read and formatting variants are regression-tested.
 
 The resource proxy's forum exception permits only `viewThread` with an exact
 forum/post selector and a 32-digit hexadecimal attachment identifier. Reply,
@@ -126,14 +182,17 @@ No live ILIAS write, physical iOS/Android test or end-to-end screen-reader audit
 was performed. Production compatibility still needs a live user exercise of the
 forum and text-block workflows after deployment.
 
-Verification results for the caching/layout follow-up: full Python suite 696
-passed; a combined 97-case forum/authoring/page-sync/sidebar browser run passed.
-The final forum and shared-upload browser run passed 57 cases (55 forum cases).
-The production build, 2,208-key locale validation, six localization runtime
-tests and launcher syntax check passed. Screenshots remain in ignored
-`scratch/forum-checks`.
+Verification results for the confirmation/pin/layout follow-up: full Python suite
+705 passed; the forum/authoring browser run passed 75 cases. Production-build
+forum-card navigation/appearance also passed at 320/390/430/768/1280 px (five
+cases). The production build, 2,210-key locale validation, six localization
+runtime tests and launcher syntax check passed. Screenshots remain in ignored
+`scratch/forum-checks`. Backend cases include the supplied pinned dump, native
+pin/unpin, stale reads, inline formatting and real word-boundary mismatches.
 
-The follow-up checks cover forced refresh, Saver TTL,
+The forum checks cover immediate editing with delayed/failed preparation,
+subject/text preservation, cancellation, reply-body scroll boundaries, photo
+rendering and visit counts, as well as forced refresh, Saver TTL,
 cached reads during background failure, cross-account/logout isolation,
 invalidation, post highlighting, drag-and-drop, shared navigation and responsive
 scroll containment. The new private dump's invisible body/changed subject is

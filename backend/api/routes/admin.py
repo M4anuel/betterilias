@@ -115,7 +115,23 @@ def events(before: int | None = Query(default=None, ge=1, le=9223372036854775807
 def summary():
     try:
         return {'diagnostics': get_store().summary(), 'outbound': OutboundBudget().snapshot(),
-                'event_catalogue': EVENTS, 'activity': activity.summary()}
+                'event_catalogue': EVENTS, 'activity': activity.summary(), 'accounts': activity.account_summary()}
+    except (OSError, sqlite3.Error) as exc:
+        emit('runtime.error', component='server', status=503, error=exc)
+        raise HTTPException(503, detail=t('diagnostics.unavailable')) from None
+
+
+class AccountQuery(BaseModel):
+    query: str = Field(default='', max_length=120)
+    offset: int = Field(default=0, ge=0, le=10000)
+    limit: int = Field(default=50, ge=1, le=100)
+
+
+@router.post('/accounts/query', dependencies=[Depends(administrator), Depends(browser_mutation)])
+def accounts(payload: AccountQuery):
+    """Private read query in the body: names never enter request URLs."""
+    try:
+        return activity.account_page(payload.query, payload.offset, payload.limit)
     except (OSError, sqlite3.Error) as exc:
         emit('runtime.error', component='server', status=503, error=exc)
         raise HTTPException(503, detail=t('diagnostics.unavailable')) from None
@@ -124,9 +140,11 @@ def summary():
 @router.get('/reports', dependencies=[Depends(administrator)])
 def reports(state: Literal['open', 'resolved', 'all'] = 'open',
             kind: Literal['parsing', 'upstream', 'security', 'concurrency', 'application', 'client'] | None = None,
+            distribution: Literal['local', 'self-hosted', 'all'] | None = None,
+            app_version: str | None = None,
             before: int | None = Query(default=None, ge=1, le=9223372036854775807),
             limit: int = Query(default=50, ge=1, le=100)):
-    return storage(diagnostic_reports.list_reports, state, kind, before, limit)
+    return storage(diagnostic_reports.list_reports, state, kind, before, limit, distribution, app_version)
 
 
 @router.get('/reports/{report_id}', dependencies=[Depends(administrator)])
@@ -148,3 +166,19 @@ def update_report(payload: ReportState, report_id: str = Path(pattern=r'^[a-f0-9
     if not changed:
         raise HTTPException(409, detail=t('reports.changed'))
     return storage(diagnostic_reports.get_report, report_id)
+
+
+@router.post('/reports/{report_id}/share-upstream', dependencies=[Depends(administrator), Depends(browser_mutation)])
+async def share_report_upstream(request: Request, report_id: str = Path(pattern=r'^[a-f0-9]{32}$')):
+    if not settings.allow_upstream_error_sharing or not settings.upstream_report_url:
+        raise HTTPException(403, detail=t('reports.sharing_disabled'))
+    origin = request.url.hostname or ''
+    try:
+        result = await diagnostic_reports.forward_report_upstream(report_id, instance_origin=origin)
+        if not result:
+            raise HTTPException(404, detail=t('reports.not_found'))
+        return {'shared': True, 'upstream_result': result}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(502, detail=t('reports.upstream_failed')) from exc

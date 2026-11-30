@@ -2,6 +2,7 @@ import { t, useLanguage } from './lib/i18n';
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { ConnectionNotice } from './components/ConnectionNotice';
 import { ErrorNotice } from './components/ErrorNotice';
+import { FeedbackBanner } from './components/ui/FeedbackBanner';
 import { useConnectionRetry } from './lib/connection';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
@@ -11,6 +12,9 @@ import { WorkspaceWidth } from './lib/workspaceWidth';
 import { SemesterView } from './components/SemesterView';
 import { LandingView } from './components/LandingView';
 import { LegalModal } from './components/LegalModal';
+import { UnisportView } from './components/UnisportView';
+import { readSportRoute, type SportRoute } from './lib/unisportOffers';
+import { FeatureRequestsView } from './components/FeatureRequestsView';
 import { CalendarView } from './components/CalendarView';
 import { CourseView } from './components/CourseView';
 import { MyCoursesView } from './components/MyCoursesView';
@@ -48,13 +52,29 @@ export interface NavigationState {
   exerciseTab?: ExerciseTab | null;
   repositoryId?: string | null;
   isCalendarOpen?: boolean;
+  isUnisportOpen?: boolean;
+  sportRoute?: SportRoute;
+  isRequestsOpen?: boolean;
+  requestId?: string | null;
   myCourses?: boolean;
   isLandingOpen?: boolean;
 }
 
 export function stateToUrl(state: NavigationState): string {
   const params = new URLSearchParams();
-  if (state.isLandingOpen) {
+  if (state.isUnisportOpen) {
+    params.set('view', 'unisport');
+    const route = state.sportRoute;
+    if (route?.showLogin) params.set('legacy-unisport-login', '1');
+    if (route && route.view !== 'overview') params.set('sportView', route.view);
+    if (route?.view === 'explore' && route.selection) {
+      params.set('sport', route.selection.sport);
+      if (route.selection.offerId) params.set('offer', String(route.selection.offerId));
+    }
+  } else if (state.isRequestsOpen) {
+    params.set('view', 'feature-requests');
+    if (state.requestId) params.set('request', state.requestId);
+  } else if (state.isLandingOpen) {
     params.set('view', 'about');
   } else if (state.myCourses) {
     params.set('view', 'my-courses');
@@ -86,14 +106,17 @@ export function stateToUrl(state: NavigationState): string {
 export function parseStateFromUrl(defaultSemester: string): NavigationState {
   const params = new URLSearchParams(window.location.search);
   const viewParam = params.get('view');
+  const isUnisportOpen = viewParam === 'unisport';
+  const isRequestsOpen = viewParam === 'feature-requests';
+  const requestId = isRequestsOpen ? params.get('request') : null;
   const isLandingOpen = viewParam === 'about' || viewParam === 'landing';
   const myCourses = !isLandingOpen && viewParam === 'my-courses';
-  const repositoryId = isLandingOpen || myCourses ? null : params.get('repository');
+  const repositoryId = isUnisportOpen || isRequestsOpen || isLandingOpen || myCourses ? null : params.get('repository');
   const isCalendarOpen = !isLandingOpen && !myCourses && !repositoryId && !params.get('course') && viewParam === 'calendar';
-  const courseId = isLandingOpen || myCourses || repositoryId ? null : params.get('course');
-  const folderId = isLandingOpen || myCourses || repositoryId ? null : params.get('folder');
-  const exerciseId = isLandingOpen || myCourses || repositoryId ? null : params.get('exercise');
-  const tabParam = isLandingOpen || myCourses || repositoryId ? null : params.get('tab');
+  const courseId = isUnisportOpen || isRequestsOpen || isLandingOpen || myCourses || repositoryId ? null : params.get('course');
+  const folderId = isUnisportOpen || isRequestsOpen || isLandingOpen || myCourses || repositoryId ? null : params.get('folder');
+  const exerciseId = isUnisportOpen || isRequestsOpen || isLandingOpen || myCourses || repositoryId ? null : params.get('exercise');
+  const tabParam = isUnisportOpen || isRequestsOpen || isLandingOpen || myCourses || repositoryId ? null : params.get('tab');
   const semester = params.get('semester') || defaultSemester;
 
   let exerciseTab: ExerciseTab | null = null;
@@ -109,6 +132,10 @@ export function parseStateFromUrl(defaultSemester: string): NavigationState {
     semester,
     repositoryId,
     isCalendarOpen,
+    isUnisportOpen,
+    sportRoute: isUnisportOpen ? readSportRoute(params) : undefined,
+    isRequestsOpen,
+    requestId,
     myCourses,
     isLandingOpen,
     courseId: courseId || null,
@@ -119,6 +146,19 @@ export function parseStateFromUrl(defaultSemester: string): NavigationState {
 }
 
 export const App: React.FC = () => {
+  const [unisportEnabled, setUnisportEnabled] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const response = await fetch('/api/unisport/availability', { credentials: 'omit', cache: 'no-store',
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
+        const value = response.ok ? await response.json() : null;
+        if (!controller.signal.aborted) setUnisportEnabled(value?.enabled === true);
+      } catch { /* Keep optional navigation hidden when availability is unknown. */ }
+    })();
+    return () => controller.abort();
+  }, []);
   const language = useLanguage();
   const approvedHistoryNavigation = useRef(false);
   const isMobile = useMobileViewport();
@@ -175,7 +215,7 @@ export const App: React.FC = () => {
     initialParams.get('folder') ||
     initialParams.get('exercise') ||
     initialViewParam === 'my-courses' ||
-    initialViewParam === 'calendar'
+    initialViewParam === 'calendar' || (initialViewParam === 'feature-requests' || initialViewParam === 'unisport')
   );
 
   const [isLandingOpen, setIsLandingOpen] = useState<boolean>(() => {
@@ -185,13 +225,18 @@ export const App: React.FC = () => {
   });
 
   const [myCourses, setMyCourses] = useState(!isLandingOpen && initialViewParam === 'my-courses');
-  const initialRepositoryParam = isLandingOpen || myCourses ? null : initialParams.get('repository');
+  const initialRepositoryParam = (initialViewParam === 'feature-requests' || initialViewParam === 'unisport') || isLandingOpen || myCourses ? null : initialParams.get('repository');
   const [repositoryId, setRepositoryId] = useState<string | null>(initialRepositoryParam);
   const [isCalendarOpen, setIsCalendarOpen] = useState<boolean>(() => !isLandingOpen && !initialRepositoryParam && !initialParams.get('course') && initialViewParam === 'calendar');
+  const [isRequestsOpen, setIsRequestsOpen] = useState(initialViewParam === 'feature-requests');
+  const [isUnisportOpen, setIsUnisportOpen] = useState(initialViewParam === 'unisport');
+  const [sportRoute, setSportRoute] = useState(() => readSportRoute(new URLSearchParams(location.search)));
+  const [requestSaved, setRequestSaved] = useState(false);
+  const [requestId, setRequestId] = useState<string | null>(initialParams.get('request'));
   const initialSemesterParam = initialParams.get('semester');
-  const initialCourseParam = isLandingOpen || myCourses ? null : initialParams.get('course');
-  const initialFolderParam = isLandingOpen || myCourses ? null : initialParams.get('folder');
-  const initialExerciseParam = isLandingOpen || myCourses ? null : initialParams.get('exercise');
+  const initialCourseParam = (initialViewParam === 'feature-requests' || initialViewParam === 'unisport') || isLandingOpen || myCourses ? null : initialParams.get('course');
+  const initialFolderParam = (initialViewParam === 'feature-requests' || initialViewParam === 'unisport') || isLandingOpen || myCourses ? null : initialParams.get('folder');
+  const initialExerciseParam = (initialViewParam === 'feature-requests' || initialViewParam === 'unisport') || isLandingOpen || myCourses ? null : initialParams.get('exercise');
   const initialTabParam = initialParams.get('tab');
 
   // --- Semester & Courses State ---
@@ -235,6 +280,8 @@ export const App: React.FC = () => {
   });
   const [isRevalidatingMaterials, setIsRevalidatingMaterials] = useState(false);
   const [semesterError, setSemesterError] = useState<string | null>(null);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [loadMaterialsError, setLoadMaterialsError] = useState<string | null>(null);
   const materialsRequestSeq = useRef<number>(0);
   const currentNavStateRef = useRef<NavigationState>({
@@ -245,6 +292,10 @@ export const App: React.FC = () => {
     exerciseTab: activeExerciseTab,
     repositoryId,
     isCalendarOpen,
+    isUnisportOpen,
+    sportRoute,
+    isRequestsOpen,
+    requestId,
     myCourses,
     isLandingOpen,
   });
@@ -257,10 +308,14 @@ export const App: React.FC = () => {
       exerciseTab: activeExerciseTab,
       repositoryId,
       isCalendarOpen,
+      isUnisportOpen,
+      sportRoute,
+      isRequestsOpen,
+      requestId,
       myCourses,
       isLandingOpen,
     };
-  }, [selectedSemester, selectedCourseId, currentContainerId, activeExerciseRefId, activeExerciseTab, repositoryId, isCalendarOpen, myCourses, isLandingOpen]);
+  }, [selectedSemester, selectedCourseId, currentContainerId, activeExerciseRefId, activeExerciseTab, repositoryId, isUnisportOpen, sportRoute, isRequestsOpen, requestId, isCalendarOpen, myCourses, isLandingOpen]);
   const activeContainerRef = useRef<string | null>(
     initialFolderParam || initialCourseParam || null
   );
@@ -558,10 +613,16 @@ export const App: React.FC = () => {
   const handleSelectSemester = useCallback(
     async (semId: string) => {
       if (!await navigationGuard.confirmNavigation()) return;
-      if (!isLandingOpen && !myCourses && !repositoryId && semId === selectedSemester && selectedCourseId === null && !activeExerciseRefId) {
+      if (!isUnisportOpen && !isRequestsOpen && !isLandingOpen && !myCourses && !repositoryId && semId === selectedSemester && selectedCourseId === null && !activeExerciseRefId) {
         return;
       }
-      setIsLandingOpen(false);
+      if (isUnisportOpen) {
+        setSelectedSemester(semId); cache.setSelectedSemester(semId);
+        const state: NavigationState = { semester: semId, courseId: null, containerId: null, exerciseId: null, isUnisportOpen: true, sportRoute };
+        pushAppHistory(state, '', stateToUrl(state));
+        return;
+      }
+      setIsLandingOpen(false); setIsRequestsOpen(false); setIsUnisportOpen(false);
       setMyCourses(false);
       setRepositoryId(null);
       materialsRequestSeq.current++;
@@ -586,7 +647,7 @@ export const App: React.FC = () => {
       };
       pushAppHistory(nextState, '', stateToUrl(nextState));
     },
-    [isLandingOpen, myCourses, repositoryId, isCalendarOpen, selectedSemester, selectedCourseId, activeExerciseRefId, loadSemesters]
+    [isLandingOpen, myCourses, repositoryId, isUnisportOpen, sportRoute, isRequestsOpen, requestId, isCalendarOpen, selectedSemester, selectedCourseId, activeExerciseRefId, loadSemesters]
   );
 
   // --- Course Selection Handler ---
@@ -603,7 +664,7 @@ export const App: React.FC = () => {
       ) {
         return;
       }
-      setIsLandingOpen(false);
+      setIsLandingOpen(false); setIsRequestsOpen(false); setIsUnisportOpen(false);
       setMyCourses(false);
       setRepositoryId(null);
       setIsCalendarOpen(false);
@@ -637,7 +698,7 @@ export const App: React.FC = () => {
       ) {
         return;
       }
-      setIsLandingOpen(false);
+      setIsLandingOpen(false); setIsRequestsOpen(false); setIsUnisportOpen(false);
       setMyCourses(false);
       setRepositoryId(null);
       setIsCalendarOpen(false);
@@ -712,8 +773,8 @@ export const App: React.FC = () => {
   // --- Return to Semester Overview ---
   const handleNavigateHome = useCallback(async () => {
     if (!await navigationGuard.confirmNavigation()) return false;
-    if (!isLandingOpen && !myCourses && !repositoryId && !isCalendarOpen && selectedCourseId === null && !activeExerciseRefId) return true;
-    setIsLandingOpen(false);
+    if (!isUnisportOpen && !isRequestsOpen && !isLandingOpen && !myCourses && !repositoryId && !isCalendarOpen && selectedCourseId === null && !activeExerciseRefId) return true;
+    setIsLandingOpen(false); setIsRequestsOpen(false); setIsUnisportOpen(false);
     setMyCourses(false);
     setRepositoryId(null);
     setIsCalendarOpen(false);
@@ -736,7 +797,7 @@ export const App: React.FC = () => {
     };
     pushAppHistory(nextState, '', stateToUrl(nextState));
     return true;
-  }, [isLandingOpen, myCourses, repositoryId, isCalendarOpen, selectedCourseId, activeExerciseRefId, selectedSemester]);
+  }, [isLandingOpen, myCourses, repositoryId, isUnisportOpen, isRequestsOpen, requestId, isCalendarOpen, selectedCourseId, activeExerciseRefId, selectedSemester]);
 
   // --- Open App from Landing ---
   const handleOpenApp = useCallback(async () => {
@@ -745,7 +806,7 @@ export const App: React.FC = () => {
 
   const handleNavigateLanding = useCallback(async () => {
     if (!await navigationGuard.confirmNavigation()) return;
-    setIsLandingOpen(true);
+    setIsLandingOpen(true); setIsRequestsOpen(false); setIsUnisportOpen(false);
     setMyCourses(false);
     setRepositoryId(null);
     setIsCalendarOpen(false);
@@ -785,7 +846,7 @@ export const App: React.FC = () => {
 
   const handleNavigateCalendar = useCallback(async () => {
     if (!await navigationGuard.confirmNavigation()) return;
-    setIsLandingOpen(false);
+    setIsLandingOpen(false); setIsRequestsOpen(false); setIsUnisportOpen(false);
     if (isCalendarOpen && !myCourses && !repositoryId && selectedCourseId === null) return;
     setMyCourses(false);
     setRepositoryId(null);
@@ -811,7 +872,7 @@ export const App: React.FC = () => {
 
   const handleNavigateRepository = useCallback(async (refId: string) => {
     if (!await navigationGuard.confirmNavigation()) return;
-    setIsLandingOpen(false);
+    setIsLandingOpen(false); setIsRequestsOpen(false); setIsUnisportOpen(false);
     if (repositoryId === refId) return;
     cache.rememberRepositoryPath(materialsData?.breadcrumbs || []);
     materialsRequestSeq.current++;
@@ -835,7 +896,7 @@ export const App: React.FC = () => {
 
   const handleNavigateMyCourses = useCallback(async () => {
     if (!await navigationGuard.confirmNavigation() || myCourses) return;
-    setIsLandingOpen(false);
+    setIsLandingOpen(false); setIsRequestsOpen(false); setIsUnisportOpen(false);
     materialsRequestSeq.current++;
     activeContainerRef.current = null;
     setMyCourses(true);
@@ -905,6 +966,10 @@ export const App: React.FC = () => {
       repositoryId,
       myCourses,
       isCalendarOpen,
+      isUnisportOpen,
+      sportRoute,
+      isRequestsOpen,
+      requestId,
       semester: selectedSemester,
       courseId: selectedCourseId,
       containerId: currentContainerId,
@@ -951,17 +1016,17 @@ export const App: React.FC = () => {
     const handleMessage = (event: MessageEvent) => {
       if (event.source === window && event.origin === window.location.origin && event.data?.type === 'BETTERILIAS_SESSION_SYNCED' && event.data?.sessionId) {
         const changed = localStorage.getItem('betterilias_cache_owner') !== event.data.sessionId;
-        cache.setSessionId(event.data.sessionId);
+        if (!cache.acceptSessionSync(event.data.sessionId)) return;
         if (changed) { window.location.reload(); return; }
         reloadContent();
       }
     };
 
     const handleCustomSync = (event: Event) => {
-      const customEvt = event as CustomEvent<{ sessionId?: string }>;
+      const customEvt = event as CustomEvent<{ sessionId?: string; source?: 'unisport' }>;
       if (customEvt.detail?.sessionId) {
         const changed = localStorage.getItem('betterilias_cache_owner') !== customEvt.detail.sessionId;
-        cache.setSessionId(customEvt.detail.sessionId);
+        if (!cache.acceptSessionSync(customEvt.detail.sessionId, customEvt.detail.source)) return;
         if (changed) { window.location.reload(); return; }
         reloadContent();
       }
@@ -1003,6 +1068,11 @@ export const App: React.FC = () => {
       const state: NavigationState =
         (event.state as NavigationState) || parseStateFromUrl(cache.getSelectedSemester());
 
+      setSportRoute(state.sportRoute ?? { view: 'overview' });
+      const current = currentNavStateRef.current;
+      if (state.isUnisportOpen && current.isUnisportOpen && state.semester === current.semester) return;
+      setIsRequestsOpen(Boolean(state.isRequestsOpen)); setIsUnisportOpen(Boolean(state.isUnisportOpen));
+      setRequestId(state.requestId || null);
       setIsLandingOpen(Boolean(state.isLandingOpen));
       setMyCourses(Boolean(state.myCourses));
       setRepositoryId(state.repositoryId || null);
@@ -1066,11 +1136,13 @@ export const App: React.FC = () => {
 
   // --- Logout Handler ---
   const handleLogout = async () => {
+    if(loggingOut)return;
+    setLogoutError(null);setLoggingOut(true);
     try {
       await api.logout();
     } catch (err: any) {
-      console.error('Logout error', err);
-    }
+      setLogoutError(err instanceof Error ? err.message : t('companion.logout_failed'));
+    } finally {setLoggingOut(false);}
   };
 
   useConnectionRetry(() => {
@@ -1102,7 +1174,10 @@ export const App: React.FC = () => {
 
   // --- Dynamic Document Title ---
   useEffect(() => {
-    if (isLandingOpen) {
+    if (isUnisportOpen) { document.title = unisportEnabled ? `${t('unisport.title')} - BetterIlias` : 'BetterIlias'; return; }
+    if (isRequestsOpen) {
+      document.title = `BetterIlias – ${t('requests.title')}`;
+    } else if (isLandingOpen) {
       document.title = t("BetterIlias – Das moderne Lernportal");
     } else if (myCourses) {
       document.title = `BetterIlias – ${t('my_courses.title')}`;
@@ -1124,6 +1199,9 @@ export const App: React.FC = () => {
     }
   }, [
     language,
+    isUnisportOpen,
+    unisportEnabled,
+    isRequestsOpen,
     isLandingOpen,
     myCourses,
     repositoryId,
@@ -1148,7 +1226,7 @@ export const App: React.FC = () => {
     if (!courseId) return;
     const containerId = url.searchParams.get('folder') || courseId;
     const exerciseId = url.searchParams.get('exercise');
-    setIsLandingOpen(false); setMyCourses(false); setRepositoryId(null); setIsCalendarOpen(false);
+    setIsLandingOpen(false); setIsRequestsOpen(false); setIsUnisportOpen(false); setMyCourses(false); setRepositoryId(null); setIsCalendarOpen(false);
     setSelectedCourseId(courseId); setCurrentContainerId(containerId);
     setActiveExerciseRefId(exerciseId); setActiveExerciseTab(null);
     activeContainerRef.current = containerId;
@@ -1162,7 +1240,35 @@ export const App: React.FC = () => {
     });
   };
 
+  const navigateRequests = (next: string | null = null, saved = false) => {
+    setRequestSaved(saved);
+    setRequestId(next); setIsLandingOpen(false); setIsRequestsOpen(true); setIsUnisportOpen(false);
+    setMyCourses(false); setRepositoryId(null); setIsCalendarOpen(false);
+    setSelectedCourseId(null); setCurrentContainerId(null); setActiveExerciseRefId(null);
+    ++materialsRequestSeq.current; activeContainerRef.current = null;
+    const state: NavigationState = { semester: selectedSemester, courseId: null, containerId: null, exerciseId: null, isRequestsOpen: true, requestId: next };
+    pushAppHistory(state, '', stateToUrl(state)); setMobileNavigationOpen(false);
+  };
+  const navigateUnisport = async () => {
+    if (!unisportEnabled || !await navigationGuard.confirmNavigation()) return;
+    setSportRoute({ view: 'overview' });
+    setIsUnisportOpen(true); setIsRequestsOpen(false); setIsLandingOpen(false);
+    setMyCourses(false); setRepositoryId(null); setIsCalendarOpen(false);
+    setSelectedCourseId(null); setCurrentContainerId(null); setActiveExerciseRefId(null); setActiveExerciseTab(null);
+    ++materialsRequestSeq.current; activeContainerRef.current = null;
+    const state: NavigationState = { semester: selectedSemester, courseId: null, containerId: null, exerciseId: null, isUnisportOpen: true };
+    pushAppHistory(state, '', stateToUrl(state)); setMobileNavigationOpen(false);
+  };
+  const navigateSportRoute = (route: SportRoute) => {
+    const nextRoute = { ...route, showLogin: route.showLogin ?? sportRoute.showLogin };
+    setSportRoute(nextRoute);
+    const state: NavigationState = { semester: selectedSemester, courseId: null, containerId: null, exerciseId: null, isUnisportOpen: true, sportRoute: nextRoute };
+    pushAppHistory(state, '', stateToUrl(state));
+  };
   const sidebar = <Sidebar
+    onSelectUnisport={unisportEnabled ? () => { void navigateUnisport(); } : undefined} isUnisportSelected={unisportEnabled && isUnisportOpen}
+    onSelectRequests={() => { void navigationGuard.confirmNavigation().then(approved => { if (approved) navigateRequests(); }); }}
+    isRequestsSelected={isRequestsOpen}
     width={effectiveSidebarWidth}
     onSelectPin={navigatePin}
     semester={selectedSemester}
@@ -1199,6 +1305,8 @@ export const App: React.FC = () => {
       />
 
       {/* Main Workspace Layout */}
+      {logoutError && <FeedbackBanner tone="error" message={logoutError} />}
+      {loggingOut && <FeedbackBanner tone="info" message={t('companion.logging_out')} />}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Left Sidebar */}
         {isMobile ? <dialog ref={mobileNavigation} id="course-navigation" aria-label={t("Meine Vorlesungen")}
@@ -1212,9 +1320,9 @@ export const App: React.FC = () => {
 
         {/* Center Content Area */}
         <div className="flex min-w-0 flex-1 flex-col">
-        <main ref={workspaceRef} className={`@container/workspace min-w-0 flex-1 overflow-y-auto bg-slate-50/50 dark:bg-slate-950/50 ${workspaceWidth < 768 ? 'workspace-compact' : ''}`}>
+        <main ref={workspaceRef} className={`@container/workspace min-w-0 flex-1 overflow-y-auto bg-slate-50/50 dark:bg-slate-950/50 ${workspaceWidth < 768 ? 'workspace-compact' : ''} ${isUnisportOpen && unisportEnabled ? 'unisport-workspace' : ''}`}>
           <WorkspaceWidth.Provider value={workspaceWidth}>
-          {isLandingOpen ? (
+          {isUnisportOpen && unisportEnabled ? <UnisportView route={sportRoute} onNavigate={navigateSportRoute} /> : isRequestsOpen ? <FeatureRequestsView key={requestId || 'board'} initialSuccess={requestSaved} selectedId={requestId} onSelect={navigateRequests} /> : isLandingOpen || isUnisportOpen ? (
             <LandingView
               onOpenApp={handleOpenApp}
               onOpenExtensionInfo={() => setIsExtensionModalOpen(true)}
@@ -1257,6 +1365,7 @@ export const App: React.FC = () => {
               selectedSemester={selectedSemester}
               coursesList={allCourses}
               onSelectCourse={handleSelectCourse}
+              onOpenUnisport={unisportEnabled ? () => { void navigateUnisport(); } : undefined}
             />
           ) : (
             <>
@@ -1275,7 +1384,7 @@ export const App: React.FC = () => {
           )}
           </WorkspaceWidth.Provider>
         </main>
-        <ConnectionNotice auth={authStatus} landing={isLandingOpen} onConnect={() => setIsExtensionModalOpen(true)} />
+        {!isUnisportOpen && !isRequestsOpen && <ConnectionNotice auth={authStatus} landing={isLandingOpen} onConnect={() => setIsExtensionModalOpen(true)} />}
         </div>
       </div>
 
@@ -1309,6 +1418,7 @@ export const App: React.FC = () => {
 
       {/* Nickname & Icon Editor Modal */}
       <NicknameModal
+        unisportEnabled={unisportEnabled}
         semester={selectedSemester}
         courses={allCourses}
         isOpen={isNicknameModalOpen}

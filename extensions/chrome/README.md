@@ -1,5 +1,20 @@
 # BetterIlias Companion — Chrome Extension
 
+
+Seit Companion 1.6.0 ist die gemeinsame UniBE-Anmeldung der Standard: Companion
+öffnen, bei SWITCH edu-ID anmelden, Zugehörigkeit wählen und ILIAS/UniSport
+verbinden. Name und Domain-Auswahl erscheinen bei gültiger Anmeldung; bei
+abgelaufenem Token erscheint die Anmeldeschaltfläche. Nach einem Quellcode-Update
+die Erweiterung und den BetterIlias-Tab neu laden. Store-Versionen können älter sein.
+
+[Aktuelle Anleitung](../../docs/UNIBE_LOGIN.md) ·
+[Veraltete Browser-Cookie-Anmeldung und Wiederherstellung](../../docs/LEGACY_ILIAS_LOGIN.md)
+
+## Veralteter Browser-Cookie-Rückfallweg
+
+Die folgenden bisherigen Hinweise beschreiben den ausdrücklich auswählbaren
+Rückfallweg unter den erweiterten Einstellungen, nicht den Standard-Login.
+
 Diese Browser-Erweiterung ermöglicht es, deine bestehende Uni Bern ILIAS-Sitzung (via SWITCH edu-ID) mit nur einem Klick sicher an BetterIlias zu übermitteln.
 
 Das Backend ersetzt gespeicherte Zugangsdaten erst nach einer erfolgreichen
@@ -54,7 +69,7 @@ sendet ILIAS-Cookies ausschliesslich an die konfigurierte ILIAS-Instanz.
 - **Sitzungsstatus**: Ein kleiner Punkt am Toolbar-Logo ist amber während der Prüfung oder wenn sie nicht möglich ist, grün nach erfolgreicher Prüfung und rot bei einer fehlenden oder ungültigen Sitzung. Die genaue Bedeutung steht in der Kurzinfo und im Popup. **"Bei ILIAS anmelden"** öffnet die Anmeldung. Vorhandene Cookies allein gelten nicht als erfolgreiche Anmeldung.
 
 - **Dark Mode Support**: Erkennt automatisch die Systemeinstellungen deines Betriebssystems (`prefers-color-scheme`).
-- **Sicher & Datenschutzfreundlich**: Liest ausschliesslich Cookies für `ilias.unibe.ch`. Keine Passwörter werden abgefangen oder gespeichert.
+- **Sicher & Datenschutzfreundlich**: Verwendet ILIAS-Cookies für die bestehende Verbindung. Der optionale Unisport-Abruf verwendet die ZSSW-Website-Sitzung lokal; ihre Cookies werden nicht zum BetterIlias-Server gesendet. Passwörter werden nicht gelesen oder gespeichert.
 
 
 ## Deployment and connection links
@@ -65,4 +80,21 @@ valid for 60 seconds, rather than putting the session ID in the address bar.
 The manifest currently permits the listed localhost origins; add the intended
 production hostname before publishing a production extension. Use development
 mode for a local HTTP backend, and same-origin HTTPS for the deployed app/API.
-See [deployment security](../docs/DEPLOYMENT_SECURITY.md) for exact requirements.
+See [deployment security](../../docs/DEPLOYMENT_SECURITY.md) for exact requirements.
+
+## UniSport participant lists (Companion 1.3.0)
+
+Reload this extension version and accept access to `www.zssw.unibe.ch`, then reload
+BetterIlias. Participant lists open inside BetterIlias with live search and a
+five-minute private tab cache. Use **Complete website login** after affiliation selection, or in the dialog
+when login is required. Select your identity on the official SWITCH page; the
+Companion returns to BetterIlias and retries the list after the ZSSW return. The native UniApp connection and
+the website login remain separate. This read supports regular browser windows;
+the official page remains the fallback for private windows or blocked cookies.
+This source release does not imply browser-store publication.
+
+App 1.8.0 also offers **Connect ILIAS with this login** after saving the UniSport
+affiliation. Reload Companion 1.3.0 before using it: startup/automatic cookie sync
+will preserve the explicitly selected token-created ILIAS connection. Manual
+Companion sync switches back to browser cookies. No provider token is sent to
+extension storage; the initial SWITCH login still uses this Companion.
