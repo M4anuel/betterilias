@@ -225,15 +225,15 @@ def test_indexeddb_survives_remount_and_explicit_refresh_bypasses_it(workflow_pa
     assert calls==['/api/unisport/catalogue']*2
 
 
-def test_active_registration_checks_spaces_on_reload_and_polls_every_30_seconds(workflow_page):
+def test_catalogue_does_not_poll_every_30_seconds_and_polls_only_active_daily_offers(workflow_page):
     page = workflow_page
-    language(page, 'en', 'light')
+    tr = language(page, 'en', 'light')
     requests = []
     places = ['5 places']
     now_iso = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - 60))
     later_iso = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 3600))
-    begin_iso = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 7200))
-    active_offer = {
+    begin_iso = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 86400))
+    daily_offer = {
         **offer(1),
         'opens': now_iso,
         'closes': later_iso,
@@ -241,6 +241,17 @@ def test_active_registration_checks_spaces_on_reload_and_polls_every_30_seconds(
         'end': begin_iso,
         'registration_state': 1,
         'free_places': places[0],
+        'status': 'Anmeldung am Vortag',
+    }
+    non_daily_offer = {
+        **offer(2, title='Beach Course', sport='Volleyball'),
+        'opens': now_iso,
+        'closes': later_iso,
+        'begin': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 7 * 86400)),
+        'end': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 7 * 86400)),
+        'registration_state': 1,
+        'free_places': '9 places',
+        'status': 'Offen',
     }
 
     def handle(route):
@@ -248,11 +259,13 @@ def test_active_registration_checks_spaces_on_reload_and_polls_every_30_seconds(
         requests.append((url.path, url.query))
         if url.path.endswith('/catalogue'):
             data = {
-                'items': [{**active_offer, 'free_places': places[0]}],
-                'sports': ['Ball sports'],
-                'fetched_at': time.time() - (10 if len(requests) == 1 else 0),
+                'items': [{**daily_offer, 'free_places': places[0]}, non_daily_offer],
+                'sports': ['Ball sports', 'Volleyball'],
+                'fetched_at': time.time(),
                 'stale': False,
             }
+        elif url.path.endswith('/offers/1'):
+            data = {'offer': {**daily_offer, 'free_places': places[0]}, 'fetched_at': time.time(), 'stale': False}
         else:
             data = {'items': []}
         route.fulfill(content_type='application/json', body=json.dumps(data))
@@ -261,14 +274,13 @@ def test_active_registration_checks_spaces_on_reload_and_polls_every_30_seconds(
     page.route('**/api/unisport/**', handle)
     mount(page, scope=None)
     page.get_by_text('5 free places', exact=True).wait_for()
-    # Initial snapshot was 10s old with an active registration, so it immediately checks with max_age=5.
-    page.wait_for_function("() => document.body.innerText.includes('5 free places')")
-    assert ('/api/unisport/catalogue', 'max_age=5') in requests
-    count_after_reload_check = len(requests)
-    # Advancing 4s does not trigger another poll; advancing 30s triggers the 30s poll and updates spaces.
+    catalogue_calls = [r for r in requests if r[0].endswith('/catalogue')]
+    # Advancing 35s polls only the active daily offer (/offers/1?max_age=30), never /catalogue or non-daily /offers/2.
     places[0] = '2 places'
-    page.clock.fast_forward(4_000)
-    assert len(requests) == count_after_reload_check
-    page.clock.fast_forward(27_000)
+    page.clock.fast_forward(35_000)
     page.get_by_text('2 free places', exact=True).wait_for()
-    assert len(requests) == count_after_reload_check + 1
+    assert len([r for r in requests if r[0].endswith('/catalogue')]) == len(catalogue_calls)
+    assert ('/api/unisport/offers/1', 'max_age=30') in requests
+    assert all(not r[0].endswith('/offers/2') for r in requests)
+    page.get_by_role('button', name=tr['unisport.refresh'], exact=True).click()
+    assert ('/api/unisport/catalogue', 'refresh=true') in requests

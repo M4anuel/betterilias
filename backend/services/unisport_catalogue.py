@@ -1,6 +1,6 @@
 """Shared public snapshots. No account headers, private lists or partial writes.
 
-All offers and derived sport types are cached together per language for 15 min;
+All offers and derived sport types are cached together per language for 30 min;
 details for five min. Last complete snapshots can be served for up to seven days
 on failure, explicitly marked stale. Refreshes coalesce across local workers.
 """
@@ -17,16 +17,17 @@ from urllib.parse import urlsplit
 from bs4 import BeautifulSoup, Comment, NavigableString, Tag
 
 from backend.config import settings
-from backend.coordination import SharedLock
+from backend.coordination import CoordinationBusy, SharedLock
 from backend.outbound_budget import OutboundUnavailable
 from backend.scrapers.dumper import safe_parser
 from backend.services.unisport_client import UnisportClient, UnisportReadError
 
-CATALOGUE_TTL = 900
+CATALOGUE_TTL = 1800
 DETAIL_TTL = 300
 AVAILABILITY_MIN_TTL = 5
 STALE_TTL = 7 * 86400
 MAX_DETAILS = 128
+_in_flight: dict[tuple[str, str], asyncio.Task] = {}
 FORMAT_TAGS = {
     'p': 'p', 'div': 'div', 'br': 'br', 'ul': 'ul', 'ol': 'ol', 'li': 'li',
     'b': 'strong', 'strong': 'strong', 'i': 'em', 'em': 'em',
@@ -220,6 +221,7 @@ def database():
     db = sqlite3.connect(path, timeout=5)
     try:
         db.execute('CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, fetched REAL, data TEXT)')
+        db.execute('CREATE TABLE IF NOT EXISTS refresh_failures (key TEXT PRIMARY KEY, failed_at REAL)')
         with db:
             yield db
     finally:
@@ -237,29 +239,55 @@ def read(key):
     return None
 
 
+async def _locked_refresh(key, loader, effective_ttl, refresh, requested):
+    try:
+        async with SharedLock('unisport-public:' + key, timeout=55).async_():
+            current = read(key)
+            if current and (current['fetched_at'] >= requested or (not refresh and time.time() - current['fetched_at'] < effective_ttl)):
+                return {**current, 'stale': False}
+            with database() as db:
+                row = db.execute('SELECT failed_at FROM refresh_failures WHERE key=?', (key,)).fetchone()
+            if row and row[0] >= requested:
+                if current:
+                    return {**current, 'stale': True}
+                raise UnisportReadError('upstream_unavailable')
+            try:
+                async with asyncio.timeout(50):
+                    data = await loader()
+            except (UnisportReadError, OutboundUnavailable, TimeoutError):
+                failed_at = max(time.time(), requested)
+                with database() as db:
+                    db.execute('INSERT OR REPLACE INTO refresh_failures VALUES (?, ?)', (key, failed_at))
+                if current:
+                    return {**current, 'stale': True}
+                raise UnisportReadError('upstream_unavailable') from None
+            fetched = max(time.time(), requested)
+            with database() as db:
+                db.execute('INSERT OR REPLACE INTO cache VALUES (?, ?, ?)', (key, fetched, json.dumps(data)))
+                db.execute('DELETE FROM refresh_failures WHERE key=?', (key,))
+                db.execute('DELETE FROM cache WHERE fetched<?', (fetched - STALE_TTL,))
+                db.execute("DELETE FROM cache WHERE key IN (SELECT key FROM cache WHERE key LIKE 'offer:%' ORDER BY fetched DESC LIMIT -1 OFFSET ?)", (MAX_DETAILS,))
+            return {**data, 'fetched_at': fetched, 'stale': False}
+    except CoordinationBusy:
+        current = read(key)
+        if current:
+            return {**current, 'stale': True}
+        raise UnisportReadError('upstream_unavailable') from None
+
+
 async def cached(key, loader, ttl, refresh, max_age=None):
     effective_ttl = min(ttl, max(AVAILABILITY_MIN_TTL, max_age)) if max_age is not None else ttl
     requested = time.time()
     previous = read(key)
     if previous and not refresh and requested - previous['fetched_at'] < effective_ttl:
         return {**previous, 'stale': False}
-    async with SharedLock('unisport-public:' + key, timeout=55).async_():
-        current = read(key)
-        if current and (current['fetched_at'] >= requested or (not refresh and time.time() - current['fetched_at'] < effective_ttl)):
-            return {**current, 'stale': False}
-        try:
-            async with asyncio.timeout(50):
-                data = await loader()
-        except (UnisportReadError, OutboundUnavailable, TimeoutError):
-            if current:
-                return {**current, 'stale': True}
-            raise UnisportReadError('upstream_unavailable') from None
-        fetched = time.time()
-        with database() as db:
-            db.execute('INSERT OR REPLACE INTO cache VALUES (?, ?, ?)', (key, fetched, json.dumps(data)))
-            db.execute('DELETE FROM cache WHERE fetched<?', (fetched - STALE_TTL,))
-            db.execute("DELETE FROM cache WHERE key IN (SELECT key FROM cache WHERE key LIKE 'offer:%' ORDER BY fetched DESC LIMIT -1 OFFSET ?)", (MAX_DETAILS,))
-        return {**data, 'fetched_at': fetched, 'stale': False}
+    flight_key = (str(settings.coordination_path), key)
+    task = _in_flight.get(flight_key)
+    if task is None or task.done():
+        task = asyncio.create_task(_locked_refresh(key, loader, effective_ttl, refresh, requested))
+        _in_flight[flight_key] = task
+        task.add_done_callback(lambda done, fk=flight_key: _in_flight.pop(fk, None) if _in_flight.get(fk) is done else None)
+    return await asyncio.shield(task)
 
 
 async def catalogue(locale, *, refresh=False, max_age=None):
@@ -275,11 +303,11 @@ async def catalogue(locale, *, refresh=False, max_age=None):
     return await cached('catalogue:' + locale, load, CATALOGUE_TTL, refresh, max_age=max_age)
 
 
-async def offer(offer_id, locale, *, refresh=False):
+async def offer(offer_id, locale, *, refresh=False, max_age=None):
     async def load():
         async with UnisportClient() as client:
             raw = await client.offer(offer_id, locale, public=True)
         if raw.get('id') != offer_id:
             raise UnisportReadError('invalid_response')
         return {'offer': present_offer(raw, detail=True, formatted=True)}
-    return await cached(f'offer:{locale}:{offer_id}', load, DETAIL_TTL, refresh)
+    return await cached(f'offer:{locale}:{offer_id}', load, DETAIL_TTL, refresh, max_age=max_age)

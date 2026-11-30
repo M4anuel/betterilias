@@ -183,3 +183,57 @@ async def test_catalogue_max_age_enforces_five_second_minimum(upstream, monkeypa
     assert third.status_code == 200
     assert third.json()['fetched_at'] > first['fetched_at']
     assert upstream == [('catalogue', 'en'), ('catalogue', 'en')]
+
+
+@pytest.mark.asyncio
+async def test_simultaneous_manual_reloads_coalesce_and_survive_caller_cancellation(upstream):
+    await public.catalogue('en')
+    assert len(upstream) == 1
+    first = asyncio.create_task(public.catalogue('en', refresh=True))
+    await asyncio.sleep(0)
+    second = asyncio.create_task(public.catalogue('en', refresh=True))
+    third = asyncio.create_task(public.catalogue('en', refresh=True))
+    await asyncio.sleep(0.005)
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    res2, res3 = await asyncio.gather(second, third)
+    assert res2 == res3
+    assert len(upstream) == 2
+
+
+@pytest.mark.asyncio
+async def test_simultaneous_failed_reloads_do_not_rehit_upstream(upstream, monkeypatch):
+    previous = await public.catalogue('en')
+    calls = []
+
+    class Broken:
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        async def catalogue(self, locale):
+            calls.append(locale)
+            await asyncio.sleep(0.02)
+            raise UnisportReadError('incomplete_catalogue')
+
+    monkeypatch.setattr(public, 'UnisportClient', Broken)
+    results = await asyncio.gather(*(public.catalogue('en', refresh=True) for _ in range(4)))
+    assert calls == ['en']
+    assert all(r['stale'] and r['fetched_at'] == previous['fetched_at'] for r in results)
+
+
+@pytest.mark.asyncio
+async def test_offer_max_age_enforces_minimum_and_refreshes_expired_cache(upstream):
+    client = TestClient(app)
+    headers = {'X-Unisport-Session': secrets.token_urlsafe(32), 'Accept-Language': 'en'}
+    assert client.get('/api/unisport/offers/1?max_age=4', headers=headers).status_code == 422
+    first = client.get('/api/unisport/offers/1?max_age=30', headers=headers)
+    assert first.status_code == 200
+    assert upstream == [('offer', 1, 'en')]
+    second = client.get('/api/unisport/offers/1?max_age=30', headers=headers)
+    assert second.json()['fetched_at'] == first.json()['fetched_at']
+    assert upstream == [('offer', 1, 'en')]
+    with public.database() as db:
+        db.execute('UPDATE cache SET fetched=? WHERE key=?', (first.json()['fetched_at'] - 31, 'offer:en:1'))
+    third = client.get('/api/unisport/offers/1?max_age=30', headers=headers)
+    assert third.status_code == 200 and third.json()['fetched_at'] > first.json()['fetched_at']
+    assert upstream == [('offer', 1, 'en'), ('offer', 1, 'en')]

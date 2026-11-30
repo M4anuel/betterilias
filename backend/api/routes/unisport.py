@@ -255,7 +255,7 @@ async def connect_ilias(owner: Owner, x_unisport_scope: Scope, x_unisport_affili
 
 
 @router.get('/catalogue')
-async def catalogue(owner: Owner, refresh: bool = False, max_age: Annotated[int | None, Query(ge=5, le=900)] = None):
+async def catalogue(owner: Owner, refresh: bool = False, max_age: Annotated[int | None, Query(ge=5, le=1800)] = None):
     try:
         return await public.catalogue(locale(), refresh=refresh, max_age=max_age)
     except UnisportReadError:
@@ -263,9 +263,9 @@ async def catalogue(owner: Owner, refresh: bool = False, max_age: Annotated[int 
 
 
 @router.get('/offers/{offer_id}')
-async def offer(owner: Owner, offer_id: Annotated[int, Path(gt=0)], refresh: bool = False):
+async def offer(owner: Owner, offer_id: Annotated[int, Path(gt=0)], refresh: bool = False, max_age: Annotated[int | None, Query(ge=5, le=300)] = None):
     try:
-        return await public.offer(offer_id, locale(), refresh=refresh)
+        return await public.offer(offer_id, locale(), refresh=refresh, max_age=max_age)
     except UnisportReadError:
         raise HTTPException(502, t('unisport.read_failed')) from None
 

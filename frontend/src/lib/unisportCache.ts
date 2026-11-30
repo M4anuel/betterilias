@@ -1,6 +1,6 @@
 /** Public data persists in IndexedDB; private data only in account-scoped tab storage. */
 export type Snapshot<T> = T & { fetched_at: number; stale: boolean };
-export const CATALOGUE_TTL = 5 * 60 * 60 * 1000;
+export const CATALOGUE_TTL = 30 * 60 * 1000;
 export const OFFER_TTL = 5 * 60 * 1000;
 const PRIVATE_PREFIX = 'betterilias_unisport_private_v1:';
 const memory = new Map<string, Snapshot<unknown>>();

@@ -36,22 +36,9 @@ type Preferences = { sports: FavouriteSport[]; offers: number[]; reminders: Remi
 const emptyPreferences: Preferences = { sports: [], offers: [], reminders: [], autoSignIn: [] };
 const noOffers: UnisportOffer[] = [];
 const explorePageSize = 24;
-const ACTIVE_REGISTRATION_RELOAD_MS = 5_000;
-const ACTIVE_REGISTRATION_POLL_MS = 30_000;
-const SPACES_CHECKED_STORAGE_KEY = 'betterilias_unisport_spaces_checked_at';
+const ACTIVE_DAILY_POLL_MS = 30_000;
+const ACTIVE_DAILY_MAX_AGE_SECONDS = 30;
 const panel = 'min-w-0 space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700';
-
-function readLastSpacesAttempt(): number {
-  try {
-    const raw = Number(sessionStorage.getItem(SPACES_CHECKED_STORAGE_KEY) || '0');
-    return Number.isFinite(raw) ? raw : 0;
-  } catch { return 0; }
-}
-
-function recordSpacesAttempt(timestamp = Date.now()) {
-  try { sessionStorage.setItem(SPACES_CHECKED_STORAGE_KEY, String(timestamp)); }
-  catch { /* Session storage may be disabled. */ }
-}
 
 function readPreferences(key: string): Preferences {
   try {
@@ -228,7 +215,17 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
   const id = useId();
   const account = { credential, scope, affiliation };
   const catalogue = useUnisportPublic<Catalogue>('catalogue', credential, CATALOGUE_TTL, data => Array.isArray(data.items) && Array.isArray(data.sports));
-  const offers = catalogue.data?.items ?? noOffers;
+  const [dailySpaces, setDailySpaces] = useState<Record<number, { fetched_at: number; free_places: string; registration_state?: UnisportOffer['registration_state']; cancelled: boolean }>>({});
+  const offers = useMemo(() => {
+    const base = catalogue.data?.items ?? noOffers;
+    const baseFetched = catalogue.data?.fetched_at ?? 0;
+    return base.map(item => {
+      const patch = dailySpaces[item.id];
+      return patch && patch.fetched_at >= baseFetched
+        ? { ...item, free_places: patch.free_places, registration_state: patch.registration_state, cancelled: patch.cancelled }
+        : item;
+    });
+  }, [catalogue.data?.items, catalogue.data?.fetched_at, dailySpaces]);
   const { data: preferences, update, error: preferencesError } = useSportPreferences(scope, affiliation);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
@@ -270,34 +267,76 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
   const currentBookmarks = bookmarks?.key === bookmarksKey ? bookmarks.items : null;
 
   useEffect(() => onOffersLoaded?.(offers), [offers, onOffersLoaded]);
-  const hasActiveRegistrations = useMemo(() => offers.some(offer => hasActiveRegistration(offer, now)), [offers, now]);
-  const lastSpacesAttempt = useRef(readLastSpacesAttempt());
+  const activeDailyIds = useMemo(
+    () => (catalogue.data?.items ?? noOffers)
+      .filter(item => cardOfferType(item) === 'daily' && hasActiveRegistration(item, now))
+      .map(item => item.id),
+    [catalogue.data?.items, now],
+  );
+  const lastDailyCheck = useRef(0);
   useEffect(() => {
-    if (!catalogue.data || catalogue.loading || !hasActiveRegistrations) return;
-    const check = () => {
-      const checkedAt = Date.now();
-      lastSpacesAttempt.current = checkedAt;
-      recordSpacesAttempt(checkedAt);
-      catalogue.refreshIfOlderThan(ACTIVE_REGISTRATION_RELOAD_MS / 1000);
+    if (!catalogue.data || catalogue.loading || !activeDailyIds.length) return;
+    let disposed = false;
+    let controller: AbortController | null = null;
+    let timer: number | undefined;
+    const schedule = (delayMs: number) => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (!disposed && document.visibilityState !== 'hidden') void check();
+      }, delayMs);
     };
-    const lastChecked = Math.max(catalogue.data.fetched_at * 1000, lastSpacesAttempt.current);
+    const check = async () => {
+      lastDailyCheck.current = Date.now();
+      controller?.abort();
+      const active = new AbortController();
+      controller = active;
+      const queue = [...activeDailyIds];
+      const worker = async () => {
+        while (queue.length && !active.signal.aborted && !disposed) {
+          const offerId = queue.shift();
+          if (offerId === undefined) return;
+          try {
+            const result = await unisportFetch<{ offer: UnisportOffer; fetched_at: number }>(
+              `/offers/${offerId}?max_age=${ACTIVE_DAILY_MAX_AGE_SECONDS}`, credential, 'GET', undefined, active.signal,
+            );
+            if (active.signal.aborted || disposed || !result?.offer) continue;
+            setDailySpaces(prev => ({
+              ...prev,
+              [offerId]: {
+                fetched_at: result.fetched_at,
+                free_places: result.offer.free_places,
+                registration_state: result.offer.registration_state,
+                cancelled: result.offer.cancelled,
+              },
+            }));
+          } catch {
+            // Keep existing offer availability when an individual refresh fails.
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(4, queue.length) }, worker));
+      if (!disposed && !active.signal.aborted) schedule(ACTIVE_DAILY_POLL_MS);
+    };
+    const lastChecked = Math.max(catalogue.data.fetched_at * 1000, lastDailyCheck.current);
     const age = Date.now() - lastChecked;
-    if (age >= ACTIVE_REGISTRATION_RELOAD_MS && document.visibilityState !== 'hidden') {
-      check();
-      return;
+    if (age >= ACTIVE_DAILY_POLL_MS && document.visibilityState !== 'hidden') {
+      void check();
+    } else {
+      schedule(Math.max(5_000, ACTIVE_DAILY_POLL_MS - Math.max(0, age)));
     }
-    const timer = window.setTimeout(() => {
-      if (document.visibilityState !== 'hidden') check();
-    }, Math.max(ACTIVE_REGISTRATION_RELOAD_MS, ACTIVE_REGISTRATION_POLL_MS - Math.max(0, age)));
     const onVisible = () => {
-      if (document.visibilityState === 'visible' && Date.now() - lastChecked >= ACTIVE_REGISTRATION_POLL_MS) check();
+      if (document.visibilityState === 'visible' && Date.now() - Math.max(catalogue.data?.fetched_at ? catalogue.data.fetched_at * 1000 : 0, lastDailyCheck.current) >= ACTIVE_DAILY_POLL_MS) {
+        void check();
+      }
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
+      disposed = true;
       window.clearTimeout(timer);
+      controller?.abort();
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [catalogue.data, catalogue.loading, hasActiveRegistrations]);
+  }, [activeDailyIds, catalogue.data, catalogue.loading, credential, language]);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 15_000);
     return () => window.clearInterval(timer);

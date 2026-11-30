@@ -57,7 +57,9 @@ export function useUnisportPublic<T>(resource: string | null, credential: string
     data: snapshot?.key === key ? snapshot.data : null,
     loading: Boolean(key) && (state.key !== key || state.loading),
     error: state.key === key ? state.error : '',
-    refresh: () => void load({ force: true }),
+    refresh: () => {
+      if (!inFlight.current) void load({ force: true });
+    },
     refreshIfOlderThan: (maxAgeSeconds: number) => {
       if (!inFlight.current) void load({ maxAgeSeconds });
     },
