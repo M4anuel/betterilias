@@ -70,8 +70,8 @@ export function RegistrationAction({ offer, actions, cardAction = false, loginHi
   const { account, registered, canCancel, now } = actions;
   const state = registrationState(offer, now);
   const start = instant(offer.begin);
-  if (cardAction && state === 'drop_in') return null;
-  if (state === 'drop_in' && Number.isFinite(start)) {
+  if (!registered && cardAction && state === 'drop_in') return null;
+  if (!registered && state === 'drop_in' && Number.isFinite(start)) {
     return <Button onClick={() => downloadSportCalendar(offer.title, start, instant(offer.end), offer.location)}>
       <CalendarPlus size={16} aria-hidden="true" />{t('unisport.add_calendar')}
     </Button>;
@@ -162,7 +162,7 @@ export function SportSession({ offer, actions, onDetails, onSport, conflict = fa
   const countTone = availability.kind === 'full' ? 'text-rose-700 dark:text-rose-300' : availability.kind === 'places'
     ? availability.count <= 3 ? 'text-amber-800 dark:text-amber-300' : 'text-green-800 dark:text-green-300'
     : 'text-slate-600 dark:text-slate-300';
-  const showRegistration = state !== 'drop_in' && (!actions.registered || actions.canCancel && state !== 'cancelled');
+  const showRegistration = actions.registered ? actions.canCancel && state !== 'cancelled' : state !== 'drop_in';
   const showAuto = actions.autoSignIn && state !== 'drop_in' && state !== 'cancelled';
   const location = offer.location || offer.address;
   const openingTime = Number.isFinite(instant(offer.opens));

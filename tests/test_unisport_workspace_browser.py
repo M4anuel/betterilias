@@ -54,7 +54,8 @@ def test_explore_schedule_conflicts_and_opening_reminders(workflow_page, width, 
     tr = language(page, code, scheme)
     screenshots = ROOT / 'scratch' / 'unisport-redesign-checks'
     screenshots.mkdir(parents=True, exist_ok=True)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc).replace(hour=12, minute=0, second=0, microsecond=0)
+    page.clock.set_fixed_time(now)
     start = (now + timedelta(days=1, hours=4)).replace(minute=30, second=0, microsecond=0)
     end = start + timedelta(minutes=75)
     reg_open = (start - timedelta(days=1, hours=3)).isoformat()
@@ -119,7 +120,7 @@ def test_explore_schedule_conflicts_and_opening_reminders(workflow_page, width, 
         elif path.endswith('/offers/2'):
             data = {'offer': opening, 'fetched_at': now.timestamp()}
         elif path.endswith('/offers/1'):
-            data = {'offer': registered, 'fetched_at': now.timestamp()}
+            data = {'offer': {**registered, 'registration_state': 7}, 'fetched_at': now.timestamp()}
         elif path.endswith('/bookmarks'):
             data = {'items': []}
         elif path.endswith('/calendar'):
@@ -141,10 +142,13 @@ def test_explore_schedule_conflicts_and_opening_reminders(workflow_page, width, 
     nav = page.get_by_role('navigation', name=tr['unisport.title'])
     booked_card = page.get_by_role('article', name='Volley evening', exact=True)
     booked_card.get_by_role('button', name=tr['unisport.card_cancel'], exact=True).wait_for()
+    assert booked_card.get_by_role('button', name=tr['unisport.add_calendar'], exact=True).count() == 0
     assert not booked_card.get_by_text('Confirmed by provider', exact=True).is_visible()
     booked_card.get_by_role('button', name='Volley evening', exact=True).click()
     booked_details = page.get_by_role('dialog', name='Volley evening')
     booked_details.get_by_role('button', name=tr['unisport.card_cancel'], exact=True).wait_for()
+    booked_details.get_by_text(tr['unisport.loading_offer'], exact=True).wait_for(state='hidden')
+    assert booked_details.get_by_role('button', name=tr['unisport.card_cancel'], exact=True).is_visible()
     assert not booked_details.get_by_text('Confirmed by provider', exact=True).is_visible()
     page.keyboard.press('Escape')
     booked_details.wait_for(state='hidden')
