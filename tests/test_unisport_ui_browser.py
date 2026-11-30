@@ -80,12 +80,14 @@ def test_affiliation_explicit_save_registrations_disconnect(workflow_page, width
     page.get_by_role('button', name=tr['unisport.save_affiliation'],exact=True).wait_for(state='visible')
     page.wait_for_function('document.querySelector("select").options.length===3')
     if width == 1280:
-        row = [page.get_by_text(tr['unisport.only_connected'], exact=True), help_toggle, select,
+        row = [page.get_by_text(tr['unisport.only_connected'], exact=True), select,
                page.get_by_role('button', name=tr['unisport.save_affiliation'], exact=True),
                page.get_by_role('button', name=tr['unisport.disconnect'], exact=True)]
         boxes = [item.bounding_box() for item in row]
         centers = [box['y'] + box['height'] / 2 for box in boxes]
         assert max(centers) - min(centers) <= 4
+        assert boxes[1]['width'] <= 208
+        assert help_toggle.bounding_box()['y'] >= max(box['y'] + box['height'] for box in boxes)
     select.select_option('student@example.edu')
     assert writes == []
     page.set_viewport_size({'width':1280 if width<768 else 390,'height':844})

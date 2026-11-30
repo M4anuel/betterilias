@@ -284,12 +284,9 @@ export function UnisportView({ route, onNavigate, showLogin = route?.showLogin ?
         {(waiting || busy) && <LoaderCircle size={18} aria-hidden="true" className="shrink-0 animate-spin motion-reduce:animate-none" />}
         {t(waiting ? 'unisport.waiting' : showAccount ? (connection.unisport_only ? 'unisport.only_connected' : 'unisport.connected') : 'unisport.disconnected')}
       </p>
-      {showAccount ? <details className="text-sm">
-        <summary className="min-h-11 w-fit cursor-pointer py-3 font-medium">{t('unisport.ilias_help')}</summary>
-        <p className="max-w-sm text-slate-600 dark:text-slate-400">{t('unisport.ilias_help_text')}</p>
-      </details> : <p className="min-w-0 flex-[1_1_20rem] text-sm text-slate-600 dark:text-slate-400">{t('unisport.login_hint')}</p>}
+      {!showAccount && <p className="min-w-0 flex-[1_1_20rem] text-sm text-slate-600 dark:text-slate-400">{t('unisport.login_hint')}</p>}
       {!waiting && !showAccount && <Button variant="primary" loading={busy} onClick={connect}>{t('unisport.connect')}</Button>}
-      {connection.phase === 'connected' && <form className="flex min-w-0 flex-[1_1_24rem] flex-wrap items-center gap-2" action="/api/unisport/affiliation" method="post" onSubmit={event => {
+      {connection.phase === 'connected' && <form className="flex min-w-0 flex-wrap items-center gap-2" action="/api/unisport/affiliation" method="post" onSubmit={event => {
         event.preventDefault();
         void run(async sequence => {
           await unisportFetch('/affiliation', credential, 'PUT', { affiliation: choice });
@@ -297,10 +294,10 @@ export function UnisportView({ route, onNavigate, showLogin = route?.showLogin ?
           setApplications(null); await refresh(sequence);
         });
       }}>
-        <div className="flex min-w-0 flex-[1_1_15rem] flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
           <label className="font-semibold" htmlFor="unisport-affiliation">{t('unisport.affiliation')}</label>
           <select id="unisport-affiliation" name="affiliation" required value={choice} onChange={event => setChoice(event.target.value)}
-            className="min-h-12 min-w-0 flex-[1_1_10rem] rounded-xl border border-slate-300 bg-white px-3 text-base font-normal focus-visible:outline-2 focus-visible:outline-teal-500 dark:border-slate-600 dark:bg-slate-950">
+            className="min-h-12 w-44 min-w-24 max-w-[min(100%,13rem)] rounded-xl border border-slate-300 bg-white px-3 text-base font-normal focus-visible:outline-2 focus-visible:outline-teal-500 supports-[field-sizing:content]:w-auto supports-[field-sizing:content]:[field-sizing:content] dark:border-slate-600 dark:bg-slate-950">
             <option value="">{t('unisport.choose_affiliation')}</option>
             {choices.map(value => <option key={value} value={value}>{value.includes('@') ? value.slice(value.lastIndexOf('@') + 1) : value}</option>)}
           </select>
@@ -308,7 +305,12 @@ export function UnisportView({ route, onNavigate, showLogin = route?.showLogin ?
         <Button type="submit" loading={busy}>{t('unisport.save_affiliation')}</Button>
         {!choices.length && <p className="basis-full text-sm">{t('unisport.no_affiliations')}</p>}
       </form>}
-      {(waiting || connection.phase === 'connected') && <Button disabled={busy} onClick={disconnect}>{t(waiting ? 'unisport.cancel' : 'unisport.disconnect')}</Button>}
+      {(waiting || connection.phase === 'connected') && <Button disabled={busy} onClick={disconnect}
+        className={waiting ? undefined : 'text-rose-700 dark:text-rose-300'}>{t(waiting ? 'unisport.cancel' : 'unisport.disconnect')}</Button>}
+      {showAccount && <details className="min-w-0 basis-full text-sm">
+        <summary className="min-h-11 w-fit cursor-pointer py-3 font-medium">{t('unisport.ilias_help')}</summary>
+        <p className="max-w-sm text-slate-600 dark:text-slate-400">{t('unisport.ilias_help_text')}</p>
+      </details>}
     </div>}
     <UnisportCatalogue credential={credential} scope={connection.phase === 'connected' ? connection.scope : null}
       affiliation={connection.affiliation} onOffersLoaded={setCatalogueOffers} view={view} onNavigate={setView}

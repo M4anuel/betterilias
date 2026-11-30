@@ -18,6 +18,7 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
 
 ## Unisport integration (in progress)
 
+- [x] Compact the UniSport affiliation selector and place ILIAS help below the account controls (1.15.6).
 - [x] Align the UniSport sign-in shortcut and account controls in single rows when space allows (1.15.5).
 - [x] Link to UniSport-only sign-in from the disconnected UniSport view (1.15.4).
 - [x] Show sign-in status, affiliation settings, sign-out and Companion help for UniSport-only accounts (1.15.3).
