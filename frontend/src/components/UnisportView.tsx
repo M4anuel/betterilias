@@ -12,9 +12,8 @@ import { RegistrationAction } from './UnisportSession';
 import { navigationGuard } from '../lib/navigationGuard';
 import { UnisportParticipants } from './UnisportParticipants';
 import { UnisportPersonalTable } from './UnisportPersonalTable';
-import { UnisportIliasConnection } from './UnisportIliasConnection';
 
-type Connection = { phase: 'disconnected' | 'pending' | 'exchanging' | 'connected'; affiliation: string | null; scope?: string | null };
+type Connection = { phase: 'disconnected' | 'pending' | 'exchanging' | 'connected'; affiliation: string | null; scope?: string | null; unisport_only?: boolean };
 const views = [
   ['overview', LayoutGrid], ['explore', Compass], ['schedule', CalendarDays], ['my_sport', Heart],
 ] as const;
@@ -63,6 +62,7 @@ export function UnisportView({ route, onNavigate, showLogin = route?.showLogin ?
   const generation = useRef(0);
   const mounted = useRef(false);
   const waiting = connection.phase === 'pending' || connection.phase === 'exchanging';
+  const showAccount = connection.phase === 'connected' && (connection.unisport_only ?? showLogin);
   const locale = language === 'de' ? 'de' : 'en';
   const personalScope = JSON.stringify([connection.scope, connection.affiliation, locale]);
   const visibleApplications = personalScope === applicationsScope ? applications : null;
@@ -117,7 +117,7 @@ export function UnisportView({ route, onNavigate, showLogin = route?.showLogin ?
     if (!mounted.current || sequence !== generation.current) return;
     setConnection(next);
     if (next.phase === 'connected') {
-      if (showLogin) {
+      if (next.unisport_only ?? showLogin) {
         const result = await unisportFetch<{ affiliations: string[] }>('/affiliations', credential);
         if (!mounted.current || sequence !== generation.current) return;
         setChoices(result.affiliations);
@@ -270,14 +270,17 @@ export function UnisportView({ route, onNavigate, showLogin = route?.showLogin ?
     {error && <ErrorNotice message={error} connectionInline onRetry={() => void run(sequence => refresh(sequence))} retryDisabled={busy} />}
     {cancelNotice && <FeedbackBanner tone="success" message={cancelNotice}
       onDismiss={() => setCancelNotice(null)} className="unisport-banner-in !rounded-xl !p-3" />}
-    {showLogin && <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+    {(showAccount || (showLogin && connection.phase !== 'connected')) && <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
       <p role="status" className="flex items-center gap-2 font-semibold">
         {(waiting || busy) && <LoaderCircle size={18} aria-hidden="true" className="shrink-0 animate-spin motion-reduce:animate-none" />}
-        {t(waiting ? 'unisport.waiting' : connection.phase === 'connected' ? 'unisport.connected' : 'unisport.disconnected')}
+        {t(waiting ? 'unisport.waiting' : showAccount ? (connection.unisport_only ? 'unisport.only_connected' : 'unisport.connected') : 'unisport.disconnected')}
       </p>
-      <p className="text-sm text-slate-600 dark:text-slate-400">{t('unisport.login_hint')}</p>
+      {showAccount ? <details className="text-sm">
+        <summary className="min-h-11 w-fit cursor-pointer py-3 font-medium">{t('unisport.ilias_help')}</summary>
+        <p className="text-slate-600 dark:text-slate-400">{t('unisport.ilias_help_text')}</p>
+      </details> : <p className="text-sm text-slate-600 dark:text-slate-400">{t('unisport.login_hint')}</p>}
       <div className="flex flex-wrap gap-2">
-        {!waiting && <Button variant="primary" loading={busy} onClick={connect}>{t(connection.phase === 'connected' ? 'unisport.reconnect' : 'unisport.connect')}</Button>}
+        {!waiting && !showAccount && <Button variant="primary" loading={busy} onClick={connect}>{t('unisport.connect')}</Button>}
         {(waiting || connection.phase === 'connected') && <Button disabled={busy} onClick={disconnect}>{t(waiting ? 'unisport.cancel' : 'unisport.disconnect')}</Button>}
       </div>
       {connection.phase === 'connected' && <form className="space-y-3" action="/api/unisport/affiliation" method="post" onSubmit={event => {
@@ -299,8 +302,6 @@ export function UnisportView({ route, onNavigate, showLogin = route?.showLogin ?
         {!choices.length && <p className="text-sm">{t('unisport.no_affiliations')}</p>}
         <Button type="submit" loading={busy}>{t('unisport.save_affiliation')}</Button>
       </form>}
-      {connection.phase === 'connected' && connection.scope && connection.affiliation && <UnisportIliasConnection
-        credential={credential} scope={connection.scope} affiliation={connection.affiliation} />}
     </div>}
     <UnisportCatalogue credential={credential} scope={connection.phase === 'connected' ? connection.scope : null}
       affiliation={connection.affiliation} onOffersLoaded={setCatalogueOffers} view={view} onNavigate={setView}

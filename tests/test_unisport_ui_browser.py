@@ -15,6 +15,8 @@ pytestmark = pytest.mark.skipif(os.environ.get('BETTERILIAS_BROWSER_TESTS') != '
 
 def mount(page, connected=False, legacy=True):
     state = {'phase': 'connected' if connected else 'disconnected', 'affiliation': None, 'scope': 'a' * 64 if connected else None}
+    if connected:
+        state['unisport_only'] = True
     writes = []
     def api(route):
         request = route.request; path = urlsplit(request.url).path
@@ -63,7 +65,15 @@ def wait_routes(page, routes, count):
 @pytest.mark.parametrize('code,scheme', [('en','light'),('de','dark'),('en','dark'),('de','light')])
 def test_affiliation_explicit_save_registrations_disconnect(workflow_page, width, height, code, scheme):
     page = workflow_page; page.set_viewport_size({'width':width,'height':height}); tr = language(page,code,scheme)
-    state, writes = mount(page, connected=True)
+    state, writes = mount(page, connected=True, legacy=False)
+    page.get_by_text(tr['unisport.only_connected'], exact=True).wait_for()
+    help_toggle = page.get_by_text(tr['unisport.ilias_help'], exact=True)
+    help_text = page.get_by_text(tr['unisport.ilias_help_text'], exact=True)
+    help_toggle.click()
+    assert help_text.is_visible()
+    help_toggle.focus()
+    page.keyboard.press('Enter')
+    assert not help_text.is_visible()
     select = page.get_by_label(tr['unisport.affiliation'], exact=True)
     select.wait_for()
     page.get_by_role('button', name=tr['unisport.save_affiliation'],exact=True).wait_for(state='visible')
@@ -80,7 +90,7 @@ def test_affiliation_explicit_save_registrations_disconnect(workflow_page, width
     assert state['affiliation'] == 'student@example.edu'
     shot(page,f'registrations-{width}-{height}-{code}-{scheme}')
     page.get_by_role('button',name=tr['unisport.disconnect'],exact=True).click()
-    page.get_by_role('button',name=tr['unisport.connect'],exact=True).wait_for()
+    page.get_by_text(tr['unisport.only_connected'],exact=True).wait_for(state='hidden')
     assert page.get_by_role('table', name=tr['unisport.applications']).count() == 0
 
 

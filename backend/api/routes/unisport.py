@@ -138,8 +138,12 @@ def start(request: Request, owner: Owner):
 
 @router.post('/auth/complete')
 async def complete(payload: Callback, owner: Owner):
+    return await finish_login(payload, owner, unisport_only=True)
+
+
+async def finish_login(payload, owner, *, unisport_only):
     try:
-        await auth.complete(owner, payload.callback)
+        await auth.complete(owner, payload.callback, unisport_only=unisport_only)
         return {'connected': True}
     except auth.LoginError:
         raise failed() from None
@@ -152,6 +156,7 @@ async def connection(owner: Owner):
         return {'phase': 'disconnected', 'affiliation': None}
     data = current[1]
     return {'phase': data['phase'], 'affiliation': data.get('affiliation'),
+        **({'unisport_only': data['unisport_only']} if 'unisport_only' in data else {}),
         'scope': auth.digest(current[0] + ':' + data['subject']) if data['phase'] == 'connected' else None}
 
 

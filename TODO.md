@@ -18,6 +18,7 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
 
 ## Unisport integration (in progress)
 
+- [x] Show sign-in status, affiliation settings, sign-out and Companion help for UniSport-only accounts (1.15.3).
 - [x] Preserve the signed-out UniSport sign-in link and omit the semester from UniSport URLs (1.15.2).
 - [x] Allow a new cancellation after a fresh check finds the same booking still active (1.14.12).
 
