@@ -114,6 +114,32 @@ async def test_quick_registration_only_submits_verified_free_training(native, ch
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('changed_cost', [None, 'CHF 20'])
+async def test_quick_registration_supports_free_daily_offers_without_confirmation_flag(native, changed_cost):
+    control = native[3]
+    control['raw'].update(
+        title='Tennis Freies Spiel',
+        sportName='Tennis',
+        requiresConfirmation=True,
+        importantInfo='Die Buchung betrifft nur ein einzelnes Datum.',
+        generalInfos=[{'title': 'Kosten', 'content': 'Keine'}],
+    )
+    presented = booking.present_offer(control['raw'])
+    assert presented['quick_candidate'] is True
+    intent = await prepare(native)
+    if changed_cost:
+        control['raw']['generalInfos'][0]['content'] = changed_cost
+    control.update(result={'status': 'success'}, after=lambda: registered(control))
+    result = await submit(native, intent['intent'], 'quick')
+    if changed_cost:
+        assert result['phase'] == 'ready'
+        assert control['calls'] == []
+    else:
+        assert result['phase'] == 'confirmed'
+        assert control['calls'] == [('apply', 42, None)]
+
+
+@pytest.mark.asyncio
 async def test_native_dynamic_form_payload_and_double_start_do_not_resubmit(native):
     control = native[3]
     intent = await prepare(native)
@@ -494,6 +520,24 @@ async def test_cancellation_surfaces_4xx_rejection_and_failed_payload(native, ac
         with pytest.raises(UnisportReadError) as exc_info:
             await client.mutate('cancelApplication', 42, 'en')
         assert exc_info.value.status_code == 400 and exc_info.value.reason == 'Not allowed'
+
+
+def test_reregistration_after_signoff_returns_specific_409(native):
+    native[3]['rows'] = [{'id': 42, 'begin': BEGIN, 'status': 4}]
+    headers = {
+        'X-Unisport-Session': 'x' * 43,
+        'Accept-Language': 'en',
+        'X-Unisport-Scope': auth.digest(native[1] + ':' + native[2]['subject']),
+        'X-Unisport-Affiliation': 'student',
+    }
+    with TestClient(app) as client:
+        response = client.post(
+            '/api/unisport/offers/42/booking',
+            json={'begin': BEGIN, 'kind': 'apply'},
+            headers=headers,
+        )
+    assert response.status_code == 409
+    assert 're-register' in response.json()['detail'].lower()
 
 
 from tests.test_unisport_client import account, budget

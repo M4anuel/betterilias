@@ -52,9 +52,17 @@ async def lifespan(app):
         except (OSError, sqlite3.Error) as exc:
             emit('runtime.error', component='server', error=exc)
     maintenance = asyncio.create_task(activity_maintenance())
+    autosign_task = None
+    if settings.unisport_enabled:
+        from backend.services.unisport_autosign import autosign_worker
+        autosign_task = asyncio.create_task(autosign_worker())
     try:
         yield
     finally:
+        if autosign_task is not None:
+            autosign_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await autosign_task
         maintenance.cancel()
         with suppress(asyncio.CancelledError):
             await maintenance

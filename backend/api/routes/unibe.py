@@ -50,7 +50,7 @@ async def complete(payload: unisport.Callback, owner: Owner):
 
 @router.get('/connection')
 async def connection(owner: Owner):
-    current = auth.record(owner)
+    current = await auth.ensure_fresh(owner)
     if not current:
         return {'phase': 'disconnected', 'affiliation': None}
     state, data = current

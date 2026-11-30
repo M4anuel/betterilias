@@ -341,7 +341,8 @@ def test_daily_offer_cancels_inline_even_with_generic_confirmation(workflow_page
         calls.append((route.request.method, path, body))
         if route.request.method == 'POST' and '/bookings/' in path:
             if body.get('step') == 'start':
-                record.update(phase='confirmation', confirmation='Willst du dich wirklich abmelden?')
+                stripped = {k: v for k, v in daily_offer.items() if k not in ('infos', 'important', 'special', 'outage')}
+                record.update(phase='confirmation', offer=stripped, confirmation='Willst du dich wirklich abmelden?')
             elif body.get('step') == 'confirm':
                 record.update(phase='confirmed', provider_status='Anmelden am Vortag ab 11:00 Uhr')
         route.fulfill(content_type='application/json', body=json.dumps(record))
@@ -355,9 +356,58 @@ def test_daily_offer_cancels_inline_even_with_generic_confirmation(workflow_page
     page.get_by_role('button', name=tr['unisport.cancel_registration'], exact=True).click()
     confirm = page.get_by_role('button', name=tr['unisport.confirm_cancellation'], exact=True)
     expect(confirm).to_be_disabled()
+    expect(page.get_by_role('button', name=tr['Abbrechen'], exact=True)).to_have_count(0)
     expect(page.get_by_role('dialog')).to_have_count(0)
     expect(confirm).to_be_enabled(timeout=2000)
     confirm.click()
     expect(page.get_by_role('button', name=tr['unisport.cancel_registration'], exact=True)).to_be_enabled(timeout=2000)
     expect(page.get_by_role('dialog')).to_have_count(0)
+    assert [c[2].get('step') for c in calls[1:]] == ['start', 'confirm']
+
+
+def test_inline_cancel_resets_after_five_seconds(workflow_page):
+    from playwright.sync_api import expect
+
+    page = workflow_page
+    tr = language(page, 'en', 'light')
+    control = mock(page, 'cancel', free=True)
+    mount(page, 'cancel')
+    cancel = page.get_by_role('button', name=tr['unisport.cancel_registration'], exact=True)
+    cancel.click()
+    confirm = page.get_by_role('button', name=tr['unisport.confirm_cancellation'], exact=True)
+    expect(page.get_by_role('button', name=tr['Abbrechen'], exact=True)).to_have_count(0)
+    expect(confirm).to_be_enabled(timeout=2000)
+    expect(cancel).to_be_enabled(timeout=7000)
+    expect(confirm).to_have_count(0)
+    cancel.click()
+    expect(page.get_by_role('button', name=tr['unisport.confirm_cancellation'], exact=True)).to_be_enabled(timeout=2000)
+    expect(page.get_by_role('dialog')).to_have_count(0)
+    assert len(control['calls']) == 2
+
+
+def test_dialog_cancel_button_is_final_for_generic_confirmation(workflow_page):
+    page = workflow_page
+    tr = language(page, 'en', 'light')
+    selected = {**offer(), 'offer_type': 'dated', 'infos': [{'title': 'Cancellation costs', 'content': 'See terms'}]}
+    calls = []
+    record = dict(intent='g'.ljust(43, '0'), phase='ready', kind='cancel', offer=selected,
+                  begin=selected['begin'], fields=[], confirmation='', provider_status='', expires_at=time.time() + 600)
+
+    def handle(route):
+        path = urlsplit(route.request.url).path
+        body = route.request.post_data_json
+        calls.append((route.request.method, path, body))
+        if route.request.method == 'POST' and '/bookings/' in path:
+            if body.get('step') == 'start':
+                record.update(phase='confirmation', confirmation='Do you really want to cancel your registration?')
+            elif body.get('step') == 'confirm':
+                record.update(phase='confirmed', provider_status='Open')
+        route.fulfill(content_type='application/json', body=json.dumps(record))
+
+    page.route('**/api/unisport/**', handle)
+    mount(page, 'cancel')
+    page.get_by_role('button', name=tr['unisport.cancel_registration'], exact=True).click()
+    dialog = page.get_by_role('dialog')
+    dialog.get_by_role('button', name=tr['unisport.confirm_cancellation'], exact=True).click()
+    dialog.get_by_text(tr['unisport.cancellation_confirmed'], exact=True).wait_for()
     assert [c[2].get('step') for c in calls[1:]] == ['start', 'confirm']

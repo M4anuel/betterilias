@@ -17,6 +17,7 @@ from backend.services import unisport_auth as auth
 from backend.services import unisport_catalogue as public
 from backend.services import unisport_booking as booking
 from backend.services import unisport_applications as private_lists
+from backend.services import unisport_autosign as autosign
 from backend.services import unisport_ilias
 from backend.auth.session import SessionManager
 from backend.scrapers.dumper import ScrapingParsingError
@@ -35,7 +36,7 @@ def availability(response: Response):
     return {'enabled': settings.unisport_enabled}
 
 
-def owner(response: Response, request: Request, x_unisport_session: Annotated[str | None, Header()] = None):
+async def owner(response: Response, request: Request, x_unisport_session: Annotated[str | None, Header()] = None):
     response.headers['Cache-Control'] = 'no-store'
     if not settings.unisport_enabled:
         raise HTTPException(404, t('unisport.disabled'))
@@ -43,13 +44,14 @@ def owner(response: Response, request: Request, x_unisport_session: Annotated[st
         raise HTTPException(401, t('unisport.connection_required'))
     identity = auth.digest(x_unisport_session)
     tail = request.url.path.removeprefix('/api/unisport/')
-    if tail not in ('connection', 'affiliation', 'affiliations', 'ilias-connection') and not tail.startswith('auth/'):
-        current = auth.record(identity)
-        if current and current[1].get('phase') == 'connected':
-            from backend import activity
-            key = activity.account_key(auth.ISSUER, auth.CLIENT, current[1]['subject'])
-            if key:
-                activity.record('unisport:' + identity, account=key, name=current[1].get('name'))
+    if request.method != 'DELETE' and not tail.startswith('auth/'):
+        current = await auth.ensure_fresh(identity)
+        if tail not in ('connection', 'affiliation', 'affiliations', 'ilias-connection'):
+            if current and current[1].get('phase') == 'connected':
+                from backend import activity
+                key = activity.account_key(auth.ISSUER, auth.CLIENT, current[1]['subject'])
+                if key:
+                    activity.record('unisport:' + identity, account=key, name=current[1].get('name'))
     return identity
 
 
@@ -86,7 +88,9 @@ def booking_failed(error):
         messages = {
             'intent_missing': t('unisport.intent_missing'), 'intent_expired': t('unisport.intent_expired'),
             'invalid_answers': t('unisport.invalid_answers'), 'offer_changed': t('unisport.offer_changed'),
-            'booking_unavailable': t('unisport.booking_unavailable'), 'booking_uncertain': t('unisport.booking_uncertain'),
+            'booking_unavailable': t('unisport.booking_unavailable'),
+            'reregistration_unavailable': t('unisport.reregistration_unavailable'),
+            'booking_uncertain': t('unisport.booking_uncertain'),
             'unsupported_form': t('unisport.unsupported_form'),
         }
         return HTTPException(409, messages.get(error.code, t('unisport.read_failed')), headers={'Cache-Control': 'no-store'})
@@ -142,8 +146,8 @@ async def complete(payload: Callback, owner: Owner):
 
 
 @router.get('/connection')
-def connection(owner: Owner):
-    current = auth.record(owner)
+async def connection(owner: Owner):
+    current = await auth.ensure_fresh(owner)
     if not current:
         return {'phase': 'disconnected', 'affiliation': None}
     data = current[1]
@@ -304,14 +308,61 @@ async def select_affiliation(payload: Affiliation, owner: Owner):
 
 @router.get('/applications')
 async def applications(owner: Owner, x_unisport_scope: Annotated[str | None, Header(max_length=64, pattern=r'^[a-f0-9]{64}$')] = None,
-        x_unisport_affiliation: Annotated[str | None, Header(max_length=512)] = None, metadata: bool = False, refresh: bool = False):
+        x_unisport_affiliation: Annotated[str | None, Header(max_length=512)] = None, metadata: bool = False, refresh: bool = False,
+        history: bool = False):
     state, data = private_account(owner, x_unisport_scope, x_unisport_affiliation)
     account = UnisportAccount(data['subject'], SecretStr(data['token']), data['affiliation'])
     try:
         async with UnisportClient(account) as client:
             result = await private_lists.snapshot(owner, state, account, locale(), lambda: client.applications(locale()),
                 lambda: unchanged(owner, state, data), refresh=refresh)
+        if history:
+            result = {**result, 'items': private_lists.with_history(account, result['items'])}
         unchanged(owner, state, data)
         return result if metadata else result['items']
     except (UnisportReadError, OutboundUnavailable, CoordinationBusy):
         raise HTTPException(502, t('unisport.read_failed')) from None
+
+
+class AutosignRequest(BaseModel):
+    offer_id: int = Field(gt=0)
+    begin: str = Field(default='', max_length=64)
+    mode: str = Field(pattern=r'^(?:once|series)$')
+    opens: str | None = Field(default=None, max_length=64)
+    title: str = Field(default='', max_length=300)
+
+
+@router.get('/autosign')
+def list_autosign(owner: Owner, x_unisport_scope: Scope, x_unisport_affiliation: AffiliationHeader):
+    state, data = private_account(owner, x_unisport_scope, x_unisport_affiliation)
+    scope = auth.digest(state + ':' + data['subject'])
+    return {'items': autosign.list_rules(owner, scope, data['affiliation'])}
+
+
+@router.post('/autosign')
+def upsert_autosign(payload: AutosignRequest, owner: Owner, x_unisport_scope: Scope, x_unisport_affiliation: AffiliationHeader):
+    state, data = private_account(owner, x_unisport_scope, x_unisport_affiliation)
+    scope = auth.digest(state + ':' + data['subject'])
+    try:
+        rule = autosign.upsert_rule(
+            owner, scope, data['affiliation'],
+            offer_id=payload.offer_id, begin=payload.begin, mode=payload.mode,
+            opens=payload.opens, locale=locale(), title=payload.title,
+        )
+    except autosign.AutosignError as exc:
+        raise HTTPException(400, t('unisport.booking_rejected')) from exc
+    return {'rule': rule}
+
+
+@router.delete('/autosign')
+def delete_autosign(
+    owner: Owner, x_unisport_scope: Scope, x_unisport_affiliation: AffiliationHeader,
+    offer_id: int, begin: str = '', mode: str | None = None,
+):
+    state, data = private_account(owner, x_unisport_scope, x_unisport_affiliation)
+    scope = auth.digest(state + ':' + data['subject'])
+    deleted = autosign.delete_rule(
+        owner, scope, data['affiliation'],
+        offer_id=offer_id, begin=begin, mode=mode,
+    )
+    return {'deleted': deleted}

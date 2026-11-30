@@ -2,9 +2,9 @@ import { createElement, type ReactNode } from 'react';
 import type { UnisportFormatNode } from '../lib/unisportOffers';
 
 const formatting = {
-  div: 'my-1.5', p: 'my-1.5', br: '', ul: 'my-1.5 list-disc pl-5', ol: 'my-1.5 list-decimal pl-5',
-  li: 'my-0.5', strong: 'font-semibold', em: 'italic', u: 'underline', s: 'line-through', sub: '', sup: '',
-};
+  div: 'my-1.5', p: 'my-1.5', br: '', ul: 'my-2 list-disc space-y-1 pl-5', ol: 'my-2 list-decimal space-y-1 pl-5',
+  li: 'ps-0.5', strong: 'font-semibold', em: 'italic', u: 'underline', s: 'line-through', sub: '', sup: '',
+} as const;
 
 function renderNode(node: UnisportFormatNode, key: number): ReactNode {
   if (typeof node === 'string') return node;

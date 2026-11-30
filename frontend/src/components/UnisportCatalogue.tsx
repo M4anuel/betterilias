@@ -1,10 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowDownUp, ChevronRight, Info, RefreshCw, Search } from 'lucide-react';
+import { ArrowLeft, ArrowDownUp, CalendarDays, ChevronRight, Info, RefreshCw, Search } from 'lucide-react';
 import { t, useLanguage } from '../lib/i18n';
 import { unisportFetch } from '../lib/unisport';
 import { CATALOGUE_TTL, OFFER_TTL, fresh, readPrivate, writePrivate } from '../lib/unisportCache';
 import {
-  applicationStart, cardOfferType, cardOfferTypes, downloadSportCalendar, instant, isWeeklyOffer, occurrenceKey, registrationState,
+  applicationEnd, applicationStart, cardOfferType, cardOfferTypes, changeDay, instant, isWeeklyOffer, occurrenceKey, registrationState,
   sportCategories, sportCategory, sportClock, sportDay, sportDayLabel, unisportDate,
   type SportSelection, type SportView, type UnisportApplication, type UnisportCatalogue as Catalogue, type UnisportOffer,
 } from '../lib/unisportOffers';
@@ -15,9 +15,18 @@ import { Button, IconButton } from './ui/Button';
 import { Badge } from './ui/Badge';
 import { DialogShell } from './ui/DialogShell';
 import { ErrorNotice } from './ErrorNotice';
-import { UnisportSchedule, SportSelect, sportControl } from './UnisportSchedule';
 import { UnisportInformation } from './UnisportInformation';
+import { UnisportSchedule, SportSelect, sportControl } from './UnisportSchedule';
+import { defaultExploreHours, exploreWeekdays, UnisportExploreTime } from './UnisportExploreTime';
+import { UnisportPersonalTable } from './UnisportPersonalTable';
+import { SyncRefreshControl } from './SyncRefreshControl';
 import { OfficialSportLink, SportExploreLink, SportFavourite, SportSession, type SessionActions } from './UnisportSession';
+import type { AutosignStatus } from './UnisportAutosignIn';
+
+type AutosignRule = {
+  id: string; offer_id: number; begin: string; mode: 'once' | 'series';
+  opens_at: number | null; title: string; status: AutosignStatus; last_error: string;
+};
 
 type Saved = { id: number; title: string };
 type Sport = { name: string; offers: UnisportOffer[] };
@@ -26,6 +35,7 @@ type FavouriteSport = { name: string; offerIds: number[] };
 type Preferences = { sports: FavouriteSport[]; offers: number[]; reminders: Reminder[]; autoSignIn: string[] };
 const emptyPreferences: Preferences = { sports: [], offers: [], reminders: [], autoSignIn: [] };
 const noOffers: UnisportOffer[] = [];
+const explorePageSize = 24;
 const panel = 'min-w-0 space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700';
 
 function readPreferences(key: string): Preferences {
@@ -83,17 +93,25 @@ function saveAutoSignIn(offer: UnisportOffer, data: Preferences, active: boolean
   return active ? [...keys, weekly ? series : once] : keys;
 }
 
-function groupSessions(items: UnisportOffer[]) {
-  const groups = new Map<string, UnisportOffer[]>();
-  for (const offer of items) {
-    // Only merge presentation when the provider publishes the same course URL
-    // and matching visible metadata. Each booking keeps its own ID and date.
-    const key = offer.url ? JSON.stringify([offer.url, offer.title, offer.location, offer.level]) : String(offer.id);
-    const group = groups.get(key);
-    if (group) group.push(offer);
-    else groups.set(key, [offer]);
-  }
-  return [...groups.values()];
+function indexExploreOffers(offers: UnisportOffer[], language: string) {
+  const normalize = (text: string) => text.toLocaleLowerCase(language).trim();
+  const namedDays = exploreWeekdays.map(day => [
+    normalize(t(`calendar.weekday.${day}`)).replace(/\.$/, ''), normalize(t(`calendar.weekday_full.${day}`)),
+  ]);
+  return offers.map(offer => {
+    const start = instant(offer.begin);
+    const time = sportClock(start) || offer.schedule_time?.trim();
+    const clock = time?.match(/^(\d{1,2}):(\d{2})\b/);
+    const dayName = normalize(offer.schedule_day ?? '').replace(/\.$/, '');
+    return {
+      offer,
+      sport: offer.sport || offer.title,
+      search: normalize([offer.sport, offer.title, offer.level, offer.location].join(' ')),
+      day: Number.isFinite(start) ? (new Date(sportDay(start)).getUTCDay() + 6) % 7
+        : namedDays.findIndex(names => names.includes(dayName)),
+      minute: clock ? Number(clock[1]) * 60 + Number(clock[2]) : null,
+    };
+  });
 }
 
 function snapshotLabel(snapshot: { fetched_at: number; stale?: boolean }, language: string, ttl: number) {
@@ -114,11 +132,23 @@ function OpeningCountdown({ opens }: { opens: number }) {
   })}</span></Badge>;
 }
 
-function OfferDetail({ offer, credential, actions, onSport, onClose }: {
+function OfferDetail({ offer, credential, actions, onSport, onClose, logged }: {
   offer: UnisportOffer; credential: string; actions: (offer: UnisportOffer) => SessionActions;
-  onSport: (sport: string) => void; onClose?: () => void;
+  onSport: (sport: string) => void; onClose?: () => void; logged?: boolean;
 }) {
   const language = useLanguage();
+  const [subDialogOpen, setSubDialogOpen] = useState(false);
+  const hadSubDialog = useRef(false);
+  const handleSubDialogOpenChange = (open: boolean) => {
+    if (open) {
+      hadSubDialog.current = true;
+      setSubDialogOpen(true);
+    } else if (hadSubDialog.current) {
+      hadSubDialog.current = false;
+      setSubDialogOpen(false);
+      onClose?.();
+    }
+  };
   const detail = useUnisportPublic<{ offer: UnisportOffer }>('offers/' + offer.id, credential, OFFER_TTL, data => data.offer?.id === offer.id);
   const fetched = detail.data?.offer;
   // The provider may advance to a new week while an earlier occurrence is
@@ -149,20 +179,21 @@ function OfferDetail({ offer, credential, actions, onSport, onClose }: {
   ];
   const body = <div className="space-y-4">
     {detail.loading && <p role="status" className="text-sm">{t('unisport.loading_offer')}</p>}
-    {detail.error && <ErrorNotice message={detail.error} connectionInline onRetry={detail.refresh} />}
-    <SportSession offer={displayed} actions={actions(displayed)} details />
-    {sections.filter(info => info.content.trim()).map((info, index) => <section key={index}
-      className={info.notice ? 'rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950/35' : undefined}>
-      <h3 className="font-semibold [overflow-wrap:anywhere]">{info.title || t('unisport.more_information')}</h3>
-      <UnisportInformation content={info.content} format={info.format} />
-    </section>)}
-    {(displayed.url || detail.data) && <footer className="flex flex-wrap items-center justify-between gap-x-3 border-t border-slate-200 pt-2 dark:border-slate-700">
+    {detail.error && <ErrorNotice message={logged && !fetched ? t('unisport.logged_offer_fallback') : detail.error} connectionInline onRetry={detail.refresh} />}
+    <SportSession offer={displayed} actions={{ ...actions(displayed), onDialogOpenChange: onClose ? handleSubDialogOpenChange : undefined }} details>
+      {sections.filter(info => info.content.trim()).map((info, index) => <section key={index}
+        className={info.notice ? 'rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950/35' : undefined}>
+        <h3 className="font-semibold [overflow-wrap:anywhere]">{info.title || t('unisport.more_information')}</h3>
+        <UnisportInformation content={info.content} format={info.format} />
+      </section>)}
+    </SportSession>
+    {(displayed.url || detail.data) && <footer className="mt-0! -mb-2 flex flex-wrap items-center justify-between gap-x-3">
       {displayed.url && <OfficialSportLink url={displayed.url} />}
       {detail.data && <p className="text-xs text-slate-500 dark:text-slate-400">{snapshotLabel(detail.data, language, OFFER_TTL)}</p>}
     </footer>}
   </div>;
   return onClose
-    ? <DialogShell title={offer.title} headerMeta={meta} dismissOnBackdrop onRequestClose={onClose}>{body}</DialogShell>
+    ? <DialogShell open={!subDialogOpen} title={offer.title} headerMeta={meta} dismissOnBackdrop onRequestClose={onClose}>{body}</DialogShell>
     : <section className={panel}><h3 className="break-words font-bold">{offer.title}</h3>{meta}{body}</section>;
 }
 
@@ -170,7 +201,9 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
   applications, registrations, onBookingClosed, focused, onSelectSport }: {
   credential: string; scope?: string | null; affiliation: string | null;
   onOffersLoaded?: (offers: UnisportOffer[]) => void; view?: SportView; onNavigate?: (view: SportView) => void;
-  applications?: UnisportApplication[] | null; registrations?: React.ReactNode; onBookingClosed?: () => void;
+  applications?: UnisportApplication[] | null;
+  registrations?: (onOpen: (offer: UnisportOffer, logged?: boolean) => void) => React.ReactNode;
+  onBookingClosed?: () => void;
   focused?: SportSelection; onSelectSport?: (selection?: SportSelection) => void;
 }) {
   const language = useLanguage();
@@ -182,15 +215,32 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
   const [offerType, setOfferType] = useState('');
+  const [openRegistration, setOpenRegistration] = useState(false);
+  const [noRegistration, setNoRegistration] = useState(false);
   const [reverse, setReverse] = useState(false);
+  const [days, setDays] = useState<number[]>([]);
+  const [hours, setHours] = useState(defaultExploreHours);
+  const [openingDate, setOpeningDate] = useState('');
+  const [openingsFavouritesOnly, setOpeningsFavouritesOnly] = useState(false);
+  const [openingsListMode, setOpeningsListMode] = useState(false);
+  const openingsScroll = useRef<HTMLDivElement>(null);
+  const openingDays = useRef<HTMLDivElement>(null);
+  const openingSlide = useRef<Animation | null>(null);
+  const [offerLimit, setOfferLimit] = useState(explorePageSize);
   const [localSelection, setLocalSelection] = useState<SportSelection>();
-  const [detailOffer, setDetailOffer] = useState<UnisportOffer | null>(null);
+  const [detailOffer, setDetailOffer] = useState<{ offer: UnisportOffer; logged: boolean } | null>(null);
   const selectionState = onSelectSport ? focused : localSelection;
   const selectedOffer = selectionState?.offerId;
   const selectedFromOffer = offers.find(offer => offer.id === selectedOffer);
   const selected = selectedFromOffer ? selectedFromOffer.sport || selectedFromOffer.title : selectionState?.sport;
   const setSelection = onSelectSport ?? setLocalSelection;
   const [now, setNow] = useState(Date.now);
+  const activeReminders = preferences.reminders.filter(reminder => instant(reminder.opens) > now);
+  useEffect(() => {
+    if (activeReminders.length !== preferences.reminders.length) {
+      update(data => ({ ...data, reminders: data.reminders.filter(reminder => instant(reminder.opens) > now) }));
+    }
+  }, [now, preferences.reminders]);
   const [scheduleVisited, setScheduleVisited] = useState(view === 'schedule');
   const previousFocus = useRef<HTMLElement | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -206,6 +256,19 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
     const timer = window.setInterval(() => setNow(Date.now()), 15_000);
     return () => window.clearInterval(timer);
   }, []);
+  useEffect(() => {
+    let nextWake = Infinity;
+    for (const offer of offers) {
+      const opens = instant(offer.opens);
+      if (Number.isFinite(opens) && opens - 500 > now && opens - 500 < nextWake) {
+        nextWake = opens - 500;
+      }
+    }
+    const delay = nextWake - now;
+    if (!Number.isFinite(delay) || delay <= 0 || delay > 86_400_000) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), delay + 10);
+    return () => window.clearTimeout(timer);
+  }, [offers, now]);
   useEffect(() => {
     if (view === 'explore' && selected) heading.current?.focus();
     if (view === 'schedule') setScheduleVisited(true);
@@ -245,6 +308,28 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
     return grouped;
   }, [offers]);
   const autoSignInEnabled = useUnisportAutoSignIn();
+  const [autosignRules, setAutosignRules] = useState<AutosignRule[] | null>(null);
+  const autosignGen = useRef(0);
+  useEffect(() => {
+    if (!autoSignInEnabled || !credential || !scope || !affiliation) {
+      setAutosignRules(null);
+      return;
+    }
+    let cancelled = false;
+    const load = () => {
+      const gen = autosignGen.current;
+      void unisportFetch<{ items: AutosignRule[] }>('/autosign', credential, 'GET', undefined, undefined, scope, affiliation)
+        .then(result => {
+          if (!cancelled && gen === autosignGen.current && Array.isArray(result.items)) {
+            setAutosignRules(result.items);
+          }
+        })
+        .catch(() => { /* Keep local state if offline or temporarily unavailable. */ });
+    };
+    load();
+    window.addEventListener('unisport-booking-changed', load);
+    return () => { cancelled = true; window.removeEventListener('unisport-booking-changed', load); };
+  }, [autoSignInEnabled, credential, scope, affiliation]);
   const byId = useMemo(() => new Map(offers.map(offer => [offer.id, offer])), [offers]);
   const resolvedFavourites = preferences.sports.map(saved => ({
     saved,
@@ -291,29 +376,91 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
   const actions = (offer: UnisportOffer): SessionActions => {
     const application = personal(offer);
     const preview = autoSignInPreference(offer, preferences);
+    const matchedRule = autosignRules?.find(item =>
+      item.offer_id === offer.id && (item.mode === 'series' || instant(item.begin) === instant(offer.begin)));
+    const activeAuto = matchedRule ? true : autosignRules === null ? preview.active : false;
     const hasRegistration = application || Number.isFinite(instant(offer.opens)) ||
       [1, 2, 3, 6].includes(offer.registration_state ?? 0);
     return {
       now, account, favourite: preferences.offers.includes(offer.id), registered: Boolean(application),
-      canCancel: application?.status === 8, personalStatus: application?.registration,
+      canCancel: application?.status === 8 && !application.archived && instant(applicationEnd(application)) > now,
+      personalStatus: application?.registration || (application?.archived ? t('unisport.on_registration_list') : undefined),
       applicationPlaces: application?.freePlaces,
       reminded: preferences.reminders.some(reminder => reminderMatches(reminder, offer)),
       toggleFavourite: () => toggleOffer(offer), toggleReminder: () => toggleReminder(offer), onBookingClosed,
       autoSignIn: autoSignInEnabled && scope && affiliation && hasRegistration && Number.isFinite(instant(offer.begin)) ? {
-        active: preview.active, weekly: preview.weekly,
-        toggle: () => update(data => ({ ...data, autoSignIn: saveAutoSignIn(offer, data, !autoSignInPreference(offer, data).active) })),
+        active: activeAuto, weekly: preview.weekly,
+        status: matchedRule?.status,
+        toggle: () => {
+          autosignGen.current += 1;
+          const nextActive = !activeAuto;
+          const mode: 'once' | 'series' = preview.weekly ? 'series' : 'once';
+          update(data => ({ ...data, autoSignIn: saveAutoSignIn(offer, data, nextActive) }));
+          if (nextActive) {
+            setAutosignRules(prev => {
+              const rest = (prev ?? []).filter(item =>
+                !(item.offer_id === offer.id && (item.mode === 'series' || instant(item.begin) === instant(offer.begin))));
+              return [{
+                id: 'pending', offer_id: offer.id, begin: mode === 'once' ? offer.begin : '',
+                mode, opens_at: null, title: offer.title, status: 'scheduled', last_error: '',
+              }, ...rest];
+            });
+            void unisportFetch<{ rule: AutosignRule }>('/autosign', credential, 'POST', {
+              offer_id: offer.id, begin: mode === 'once' ? offer.begin : '', mode,
+              opens: offer.opens || null, title: offer.title,
+            }, undefined, scope, affiliation).then(result => {
+              if (!result?.rule) return;
+              setAutosignRules(prev => {
+                const rest = (prev ?? []).filter(item => item.id !== result.rule.id &&
+                  !(item.offer_id === offer.id && (item.mode === 'series' || instant(item.begin) === instant(offer.begin))));
+                return [result.rule, ...rest];
+              });
+            }).catch(() => { /* Keep optimistic local preference on transient error. */ });
+          } else {
+            setAutosignRules(prev => (prev ?? []).filter(item =>
+              !(item.offer_id === offer.id && (item.mode === 'series' || instant(item.begin) === instant(offer.begin)))));
+            const params = new URLSearchParams({
+              offer_id: String(offer.id),
+              begin: matchedRule?.mode === 'once' ? matchedRule.begin : offer.begin,
+              mode: matchedRule?.mode ?? mode,
+            });
+            void unisportFetch<{ deleted: number }>(`/autosign?${params}`, credential, 'DELETE', undefined, undefined, scope, affiliation)
+              .then(() => {
+                setAutosignRules(prev => (prev ?? []).filter(item =>
+                  !(item.offer_id === offer.id && (item.mode === 'series' || instant(item.begin) === instant(offer.begin)))));
+              }).catch(() => { /* Keep optimistic local preference on transient error. */ });
+          }
+        },
       } : undefined,
     };
   };
-  const matchingSports = [...sports.values()].filter(sport => {
-    if (category && sportCategory(sport.name) !== category) return false;
-    if (offerType && !sport.offers.some(offer => cardOfferType(offer) === offerType)) return false;
-    const needle = query.trim().toLocaleLowerCase(language);
-    return !needle || sport.name.toLocaleLowerCase(language).includes(needle)
-      || sport.offers.some(offer => [offer.title, offer.level, offer.location].some(value => value.toLocaleLowerCase(language).includes(needle)));
-  }).sort((a, b) => Number(favouriteNames.has(b.name)) - Number(favouriteNames.has(a.name))
-    || a.name.localeCompare(b.name, language) * (reverse ? -1 : 1));
+  const exploreIndex = useMemo(() => indexExploreOffers(offers, language), [offers, language]);
+  const matchingExploreOffers = useMemo(() => {
+    const words = query.trim().toLocaleLowerCase(language).split(/\s+/).filter(Boolean);
+    const [start, end] = hours;
+    const defaultHours = start === defaultExploreHours[0] && end === defaultExploreHours[1];
+    return exploreIndex.filter(item => words.every(word => item.search.includes(word)) &&
+      (!openRegistration && !noRegistration ||
+        (openRegistration && registrationState(item.offer, now) === 'available') ||
+        (noRegistration && registrationState(item.offer, now) === 'drop_in')) &&
+      (!category || sportCategory(item.sport) === category) &&
+      (!offerType || cardOfferType(item.offer) === offerType) &&
+      (!days.length || days.includes(item.day)) &&
+      (item.minute === null ? defaultHours : item.minute >= start * 60 && item.minute <= end * 60));
+  }, [exploreIndex, query, language, category, offerType, days, hours, openRegistration, noRegistration, now]);
+  const matchingSports = [...matchingExploreOffers.reduce((counts, item) =>
+    counts.set(item.sport, (counts.get(item.sport) ?? 0) + 1), new Map<string, number>())]
+    .sort(([a], [b]) => Number(favouriteNames.has(b)) - Number(favouriteNames.has(a))
+      || a.localeCompare(b, language) * (reverse ? -1 : 1));
   const selection = selected ? sports.get(selected) : undefined;
+  const exploreResults = matchingExploreOffers.filter(item => !selection || item.sport === selection.name);
+  const visibleExploreOffers = exploreResults.filter(item => item.offer.id !== selectedOffer).slice(0, offerLimit);
+  const canShowMore = exploreResults.length > visibleExploreOffers.length +
+    Number(exploreResults.some(item => item.offer.id === selectedOffer));
+  function changeExploreFilter<T>(setFilter: (value: T) => void, value: T) {
+    setFilter(value);
+    setOfferLimit(explorePageSize);
+  }
   const openSport = (name: string, offerId?: number) => {
     const opener = document.activeElement;
     void navigationGuard.confirmNavigation().then(allowed => {
@@ -323,12 +470,14 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
       }
       if (!onSelectSport && view !== 'explore') onNavigate?.('explore');
       setDetailOffer(null);
+      setOfferLimit(explorePageSize);
       setSelection({ sport: name, offerId });
     });
   };
-  const openOffer = (offer: UnisportOffer) => setDetailOffer(offer);
+  const openOffer = (offer: UnisportOffer, logged = false) => setDetailOffer({ offer, logged });
   const leaveSport = () => void navigationGuard.confirmNavigation().then(allowed => {
     if (!allowed) return;
+    setOfferLimit(explorePageSize);
     setSelection(undefined);
     requestAnimationFrame(() => previousFocus.current?.focus());
   });
@@ -337,6 +486,7 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
 
   const scheduled = [...byId.values()];
   for (const item of registered.values()) {
+    if (item.archived) continue;
     const begin = applicationStart(item);
     const source = item.id ? byId.get(item.id) : undefined;
     if (source && instant(source.begin) === instant(begin)) continue;
@@ -353,9 +503,11 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
   const available = offers.filter(offer => !personal(offer) && instant(offer.begin) > now
     && ['available', 'drop_in'].includes(registrationState(offer, now)))
     .sort((a, b) => Number(isFavourite(b)) - Number(isFavourite(a)) || instant(a.begin) - instant(b.begin));
+  const openingOffers = offers
+    .filter(offer => !personal(offer) && registrationState(offer, now) === 'opening' && (!openingsFavouritesOnly || isFavourite(offer)))
+    .sort((a, b) => instant(a.opens) - instant(b.opens) || Number(isFavourite(b)) - Number(isFavourite(a)));
   const openings = new Map<string, Map<number, UnisportOffer[]>>();
-  for (const offer of offers.filter(offer => !personal(offer) && registrationState(offer, now) === 'opening')
-    .sort((a, b) => instant(a.opens) - instant(b.opens) || Number(isFavourite(b)) - Number(isFavourite(a)))) {
+  for (const offer of openingOffers) {
     const time = instant(offer.opens);
     const date = sportDay(time);
     const times = openings.get(date) ?? new Map<number, UnisportOffer[]>();
@@ -377,36 +529,134 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
   }
 
   function registrationOpenings() {
-    return <section className={panel}>
-      <h2 className="font-bold">{t('unisport.openings')}</h2>
-      {!openings.size && <p className="text-sm">{t('unisport.no_openings')}</p>}
-      {[...openings].map(([date, times]) => <details open={date === openings.keys().next().value} key={date} className="border-t border-slate-200 dark:border-slate-700">
-        <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">
-          {sportDayLabel(date, language)} · {[...times.values()].reduce((count, items) => count + items.length, 0)}
-        </summary>
-        <div className="space-y-3 pb-2">{[...times].map(([time, items]) => <div key={time} className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-semibold"><time dateTime={items[0].opens}>{sportClock(time)}</time></h3>
-            {time - now <= 900_000 && <OpeningCountdown opens={time} />}
+    const today = sportDay(now);
+    const selectedDate = openingDate || today;
+    const days = Array.from({ length: 5 }, (_, index) => changeDay(selectedDate, index - 2));
+    const times = [...(openings.get(selectedDate) ?? [])];
+    const weekday = new Intl.DateTimeFormat(language === 'de' ? 'de-CH' : 'en-GB', { weekday: 'short', timeZone: 'UTC' });
+    const month = new Intl.DateTimeFormat(language === 'de' ? 'de-CH' : 'en-GB', { month: 'short', timeZone: 'UTC' });
+    const selectDate = (date: string, dayOffset = 0) => {
+      if (date === selectedDate) return;
+      setOpeningDate(date);
+      openingsScroll.current?.scrollTo(0, 0);
+      const track = openingDays.current;
+      if (track && dayOffset && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+        openingSlide.current?.cancel();
+        openingSlide.current = track.animate([
+          { transform: `translateX(${dayOffset * 20}%)` },
+          { transform: 'translateX(0)' },
+        ], { duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+      }
+    };
+    const listDays = new Map<string, Map<number, UnisportOffer[]>>();
+    if (openingsListMode) {
+      for (const offer of openingOffers.slice(0, 20)) {
+        const time = instant(offer.opens);
+        const date = sportDay(time);
+        const dayTimes = listDays.get(date) ?? new Map<number, UnisportOffer[]>();
+        const group = dayTimes.get(time) ?? [];
+        group.push(offer);
+        dayTimes.set(time, group);
+        listDays.set(date, dayTimes);
+      }
+    }
+    const listEntries = [...listDays.entries()];
+    return <section className={panel} aria-labelledby={id + '-openings'}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id={id + '-openings'} className="font-bold">{t('unisport.openings')}</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant={openingsFavouritesOnly ? 'primary' : 'outline'} aria-pressed={openingsFavouritesOnly}
+            onClick={() => setOpeningsFavouritesOnly(v => !v)} className="!min-h-9 !px-2.5 !text-xs">
+            {t('unisport.openings_favourites_only')}
+          </Button>
+          <Button variant={openingsListMode ? 'primary' : 'outline'} aria-pressed={openingsListMode}
+            onClick={() => { setOpeningsListMode(v => !v); openingsScroll.current?.scrollTo(0, 0); }} className="!min-h-9 !px-2.5 !text-xs">
+            {t('unisport.openings_list_mode')}
+          </Button>
+        </div>
+      </div>
+      <div className="mx-auto w-full max-w-[31.25rem] space-y-2">
+        {!openingsListMode && <div className="rounded-xl bg-slate-50 p-1 dark:bg-slate-900">
+          <div className="flex items-center gap-1">
+            <div className="min-w-0 flex-1 overflow-hidden p-0.5">
+              <div ref={openingDays} className="grid grid-cols-5 gap-0.5">
+            {days.map((date, index) => {
+              const calendarDay = new Date(date + 'T12:00:00Z');
+              const count = [...(openings.get(date)?.values() ?? [])].reduce((total, items) => total + items.length, 0);
+              return <button type="button" key={index} aria-pressed={date === selectedDate}
+                aria-label={sportDayLabel(date, language) + ' · ' + t(date < today
+                  ? 'unisport.openings_past_day' : count === 1 ? 'unisport.one_offer' : 'unisport.result_count', { count })}
+                onClick={() => selectDate(date, index - 2)}
+                className="min-h-12 min-w-0 cursor-pointer rounded-lg py-1 text-center text-[11px] leading-tight hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-teal-500 aria-pressed:bg-teal-100 aria-pressed:font-bold dark:hover:bg-slate-800 dark:aria-pressed:bg-teal-950">
+                <time dateTime={date}>{weekday.format(calendarDay)}, <wbr />{calendarDay.getUTCDate()}. {month.format(calendarDay)}</time>
+                <span className="mt-0.5 block break-words tabular-nums">{date < today ? t('unisport.openings_past_day') : count}</span>
+              </button>;
+            })}
+              </div>
+            </div>
+            <label className="relative grid size-11 shrink-0 cursor-pointer place-items-center rounded-lg hover:bg-slate-200 focus-within:outline-2 focus-within:outline-teal-500 dark:hover:bg-slate-800">
+              <CalendarDays size={17} aria-hidden="true" />
+              <input type="date" aria-label={t('unisport.date')} value={selectedDate}
+                className="unisport-opening-picker absolute inset-0 size-full cursor-pointer opacity-0"
+                onClick={event => {
+                  try { event.currentTarget.showPicker?.(); } catch { /* Use native input activation. */ }
+                }}
+                onChange={event => {
+                  const date = event.currentTarget.value;
+                  if (/^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date))) selectDate(date);
+                }} />
+            </label>
           </div>
-          {items.map(offer => <div key={offer.id} className="space-y-1">
-            {isFavourite(offer) && <Badge tone="info">{t('unisport.favourites')}</Badge>}
-            {renderSession(offer)}
+        </div>}
+      <div ref={openingsScroll} className="max-h-[36rem] overflow-y-auto overscroll-contain">
+        {openingsListMode ? (
+          <div className="space-y-4 pb-2">
+            {!listEntries.length && <p className="text-center text-sm">{t('unisport.no_openings')}</p>}
+            {listEntries.map(([date, dayTimes], dayIndex) => (
+              <div key={date} className={`space-y-3 ${dayIndex > 0 ? 'border-t border-slate-200 pt-3 dark:border-slate-700' : ''}`}>
+                <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  {sportDayLabel(date, language)}
+                </h3>
+                {[...dayTimes.entries()].map(([time, items]) => (
+                  <div key={time} className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4 className="text-sm font-semibold"><time dateTime={items[0].opens}>{sportClock(time)}</time></h4>
+                      {time - now <= 900_000 && <OpeningCountdown opens={time} />}
+                    </div>
+                    {items.map(renderSession)}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        ) : (
+        <div key={selectedDate} className="unisport-openings-day space-y-3 pb-2">
+          {!times.length && <p className="text-center text-sm">{t(selectedDate < today ? 'unisport.openings_past_day' : 'unisport.no_openings_on_day')}</p>}
+          {times.map(([time, items], index) => <div key={time} className={`space-y-2 ${
+            index > 0 && sportClock(times[index - 1][0]).slice(0, 2) !== sportClock(time).slice(0, 2)
+              ? 'border-t border-slate-200 pt-3 dark:border-slate-700' : ''}`}>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-semibold"><time dateTime={items[0].opens}>{sportClock(time)}</time></h3>
+              {time - now <= 900_000 && <OpeningCountdown opens={time} />}
+            </div>
+            {items.map(renderSession)}
           </div>)}
-        </div>)}</div>
-      </details>)}
+        </div>
+        )}
+      </div>
+      </div>
     </section>;
   }
 
   return <div className="@container min-w-0 space-y-4">
-    <div className="flex items-center justify-between gap-2">
-      <p role="status" className="text-xs text-slate-500 dark:text-slate-400">
-        {catalogue.loading && !catalogue.data ? t('unisport.loading_catalogue') : catalogue.data
-          ? snapshotLabel(catalogue.data, language, CATALOGUE_TTL) : ''}
-      </p>
-      <IconButton label={t('unisport.refresh')} title={t('unisport.refresh')} loading={catalogue.loading} onClick={catalogue.refresh}>
-        {!catalogue.loading && <RefreshCw size={17} aria-hidden="true" />}
-      </IconButton>
+    <div className="flex items-center justify-end gap-2">
+      <SyncRefreshControl
+        isSyncing={catalogue.loading}
+        onRefresh={catalogue.refresh}
+        label={catalogue.data ? snapshotLabel(catalogue.data, language, CATALOGUE_TTL) : t('unisport.loading_catalogue')}
+        ariaLabel={t('unisport.refresh')}
+        title={t('unisport.refresh')}
+      />
     </div>
     {catalogue.error && <ErrorNotice connectionInline message={catalogue.error} onRetry={catalogue.refresh} />}
     {preferencesError && <p role="alert" className="text-sm">{t('unisport.preference_write_failure')}</p>}
@@ -424,70 +674,89 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
       </section>
     </div>}
     {view === 'explore' && <div className="grid min-w-0 items-start gap-4 @4xl:grid-cols-[minmax(15rem,19rem)_minmax(0,1fr)]">
-      <section className={`${selection ? 'hidden @4xl:block' : ''} ${panel}`} aria-labelledby={id + '-sports'}>
+      <section className={panel} aria-labelledby={id + '-sports'}>
         <h2 id={id + '-sports'} className="font-bold">{t('unisport.catalogue')}</h2>
         <search className="flex items-end gap-2">
           <label className="min-w-0 flex-1 space-y-1 text-sm font-medium">
             <span>{t('unisport.search_sports')}</span>
             <span className="relative block"><Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={17} aria-hidden="true" />
-              <input type="search" value={query} onChange={event => setQuery(event.target.value)} className={sportControl + ' pl-9'} /></span>
+              <input type="search" value={query} onChange={event => changeExploreFilter(setQuery, event.target.value)} className={sportControl + ' pl-9'} /></span>
           </label>
           <IconButton label={t(reverse ? 'unisport.sort_az' : 'unisport.sort_za')} onClick={() => setReverse(!reverse)} className="mb-0.5"><ArrowDownUp size={17} aria-hidden="true" /></IconButton>
         </search>
-        <SportSelect label={t('unisport.sport_category')} value={category} onChange={setCategory}
+        <SportSelect label={t('unisport.sport_category')} value={category} onChange={value => changeExploreFilter(setCategory, value)}
           options={sportCategories.map(value => [value, t(`unisport.category_${value}`)])} />
-        <SportSelect label={t('unisport.offer_type')} value={offerType} onChange={setOfferType}
+        <SportSelect label={t('unisport.offer_type')} value={offerType} onChange={value => changeExploreFilter(setOfferType, value)}
           options={cardOfferTypes.map(value => [value, t(`unisport.card_type_${value}`)])} />
-        <p role="status" className="text-xs text-slate-600 dark:text-slate-400">{t(
-          matchingSports.length === 1 ? 'unisport.one_sport' : 'unisport.sport_count', { count: matchingSports.length },
-        )}</p>
-        <ul className="divide-y divide-slate-200 dark:divide-slate-700">
-          {matchingSports.flatMap(({ name, offers: items }, index) => {
-            const favourite = favouriteNames.has(name);
-            const startsGroup = favourite && index === 0 || !favourite && index > 0 && favouriteNames.has(matchingSports[index - 1].name);
-            const row = <li key={name} className="flex min-w-0 items-center gap-1">
-              <Button variant="ghost" aria-label={name} aria-current={selection?.name === name ? 'true' : undefined} onClick={() => openSport(name)}
-                className={`min-w-0 flex-1 !shrink !justify-start py-1 text-left ${selection?.name === name ? 'bg-teal-50 dark:bg-teal-950' : ''}`}>
-                <span className="min-w-0 [overflow-wrap:anywhere]">{name}<span className="block text-xs font-normal text-slate-600 dark:text-slate-400">
-                  {t('unisport.result_count', { count: items.length })}</span></span>
-              </Button>
-              <SportFavourite label={name} active={favourite} toggle={() => toggleSport(name)} />
-            </li>;
-            return startsGroup ? [
-              <li key={favourite ? 'favourite-heading' : 'other-heading'} role="presentation" className="py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400">
-                {t(favourite ? 'unisport.favourite_sports' : 'unisport.other_sports')}
-              </li>, row,
-            ] : [row];
-          })}
-        </ul>
-        {!matchingSports.length && !catalogue.loading && <p className="text-sm">{t('unisport.no_sports')}</p>}
-      </section>
-      {selection ? <section className="min-w-0 space-y-3">
-        <Button variant="ghost" onClick={leaveSport}><ArrowLeft size={16} aria-hidden="true" />{t('unisport.back_to_sports')}</Button>
-        <div className="flex items-center justify-between gap-2">
-          <h2 ref={heading} tabIndex={-1} className="min-w-0 break-words text-2xl font-bold focus:outline-none">{selection.name}</h2>
-          <SportFavourite label={selection.name} active={favouriteNames.has(selection.name)} toggle={() => toggleSport(selection.name)} />
+        <div className="flex flex-wrap gap-x-4">
+          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+            <input type="checkbox" checked={openRegistration} className="size-4 shrink-0 accent-teal-600"
+              onChange={event => changeExploreFilter(setOpenRegistration, event.currentTarget.checked)} />
+            {t('unisport.state_available')}
+          </label>
+          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+            <input type="checkbox" checked={noRegistration} className="size-4 shrink-0 accent-teal-600"
+              onChange={event => changeExploreFilter(setNoRegistration, event.currentTarget.checked)} />
+            {t('unisport.state_drop_in')}
+          </label>
         </div>
-        {groupSessions(selection.offers.filter(offer => !offerType || selectedOffer === offer.id || cardOfferType(offer) === offerType)).map(group => {
-          const sessions = group.map(offer => selectedOffer === offer.id
-            ? <OfferDetail key={offer.id} offer={offer} credential={credential} actions={actions} onSport={openSport} />
-            : <SportSession key={offer.id} offer={offer} actions={actions(offer)} hideSport onDetails={() => openOffer(offer)} />);
-          if (sessions.length === 1) return sessions[0];
-          return <details key={group[0].id} open={group.some(offer => offer.id === selectedOffer)} className={panel}>
-            <summary className="min-h-11 cursor-pointer break-words py-2 font-semibold">
-              {group[0].title} · {t('unisport.session_count', { count: group.length })}
-            </summary>
-            {sessions}
-          </details>;
-        })}
-      </section> : <p className="hidden rounded-xl border border-dashed border-slate-300 p-5 text-sm @4xl:block dark:border-slate-700">{t('unisport.choose_sport')}</p>}
+        <UnisportExploreTime days={days} hours={hours} onDay={day => changeExploreFilter(setDays, toggle(days, day))}
+          onHours={value => changeExploreFilter(setHours, value)} />
+        <div className={selection ? 'hidden @4xl:block' : undefined}>
+          <p role="status" className="mb-1 text-xs text-slate-600 dark:text-slate-400">{t(
+            matchingSports.length === 1 ? 'unisport.one_sport' : 'unisport.sport_count', { count: matchingSports.length },
+          )}</p>
+          <div role="region" aria-label={t('unisport.all_sports')} tabIndex={0}
+            className="max-h-40 overflow-y-auto rounded [scrollbar-gutter:stable] focus-visible:outline-2 focus-visible:outline-teal-500 @4xl:max-h-96">
+            <ul className="divide-y divide-slate-200 dark:divide-slate-700">
+              {matchingSports.flatMap(([name, count], index) => {
+                const favourite = favouriteNames.has(name);
+                const startsGroup = favourite && index === 0 || !favourite && index > 0 && favouriteNames.has(matchingSports[index - 1][0]);
+                const row = <li key={name} className="flex min-w-0 items-center gap-1">
+                  <Button variant="ghost" aria-label={name} aria-current={selection?.name === name ? 'true' : undefined} onClick={() => openSport(name)}
+                    className={`min-w-0 flex-1 !shrink !justify-start py-1 text-left ${selection?.name === name ? 'bg-teal-50 dark:bg-teal-950' : ''}`}>
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{name}<span className="block text-xs font-normal text-slate-600 dark:text-slate-400">
+                      {t(count === 1 ? 'unisport.one_offer' : 'unisport.result_count', { count })}</span></span>
+                  </Button>
+                  <SportFavourite label={name} active={favourite} toggle={() => toggleSport(name)} />
+                </li>;
+                return startsGroup ? [
+                  <li key={favourite ? 'favourite-heading' : 'other-heading'} role="presentation" className="py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400">
+                    {t(favourite ? 'unisport.favourite_sports' : 'unisport.other_sports')}
+                  </li>, row,
+                ] : [row];
+              })}
+            </ul>
+          </div>
+          {!matchingSports.length && !catalogue.loading && <p className="text-sm">{t('unisport.no_sports')}</p>}
+        </div>
+      </section>
+      <section className="min-w-0 space-y-3" aria-labelledby={id + '-explore-results'}>
+        {selection && <Button variant="ghost" onClick={leaveSport}><ArrowLeft size={16} aria-hidden="true" />{t('unisport.back_to_sports')}</Button>}
+        <div className="flex items-center justify-between gap-2">
+          <h2 id={id + '-explore-results'} ref={heading} tabIndex={-1} className="min-w-0 break-words text-2xl font-bold focus:outline-none">
+            {selection?.name ?? t('unisport.explore_results')}
+          </h2>
+          {selection && <SportFavourite label={selection.name} active={favouriteNames.has(selection.name)} toggle={() => toggleSport(selection.name)} />}
+        </div>
+        {catalogue.data && <p role="status" className="text-xs text-slate-600 dark:text-slate-400">
+          {t(exploreResults.length === 1 ? 'unisport.one_offer' : 'unisport.result_count', { count: exploreResults.length })}
+        </p>}
+        {selectedFromOffer && <OfferDetail key={selectedFromOffer.id} offer={selectedFromOffer} credential={credential} actions={actions} onSport={openSport} />}
+        <div className="grid gap-3 @6xl:grid-cols-2">
+          {visibleExploreOffers.map(({ offer }) => <SportSession key={offer.id} offer={offer} actions={actions(offer)}
+            hideSport={Boolean(selection)} onDetails={() => openOffer(offer)} onSport={() => openSport(offer.sport)} />)}
+        </div>
+        {canShowMore && <Button onClick={() => setOfferLimit(limit => limit + explorePageSize)}>{t('unisport.show_more')}</Button>}
+        {!exploreResults.length && catalogue.data && <p className="text-sm">{t('unisport.no_offers')}</p>}
+      </section>
     </div>}
     {(view === 'schedule' || scheduleVisited) && <div hidden={view !== 'schedule'}>
       <UnisportSchedule offers={scheduled} now={now} isFavourite={isFavourite}
         isRegistered={offer => Boolean(personal(offer))} getActions={actions} openOffer={openOffer} openSport={openSport} />
     </div>}
     {view === 'my_sport' && <div className="min-w-0 space-y-4">
-      {registrations}
+      {registrations?.(openOffer)}
       <section className={panel}>
         <h2 className="font-bold">{t('unisport.favourites')}</h2>
         <p className="text-sm text-slate-600 dark:text-slate-400">{t('unisport.local_preferences')}</p>
@@ -503,19 +772,25 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
       <section className={panel}>
         <h2 className="font-bold">{t('unisport.reminders')}</h2>
         <p className="text-sm text-slate-600 dark:text-slate-400">{t('unisport.reminder_hint')}</p>
-        {!preferences.reminders.length && <p className="text-sm">{t('unisport.no_reminders')}</p>}
-        {[...preferences.reminders].sort((a, b) => instant(a.opens) - instant(b.opens)).map(reminder => <div key={reminder.id + reminder.opens} className="space-y-1 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
-          <h3 className="break-words font-semibold">{reminder.title}</h3>
-          <p className="text-sm">{t('unisport.registration_opens', { time: unisportDate(reminder.opens, language) })}</p>
-          <div className="flex flex-wrap gap-2">
-            {instant(reminder.opens) > now && <Button onClick={() => downloadSportCalendar(
-              t('unisport.opening_calendar_title', { name: reminder.title }), instant(reminder.opens), NaN, '', true,
-            )}>{t('unisport.add_calendar')}</Button>}
-            <Button variant="ghost" onClick={() => update(data => ({ ...data, reminders: data.reminders.filter(item => item.id !== reminder.id || item.opens !== reminder.opens) }))}>
-              {t('unisport.remove')}
-            </Button>
-          </div>
-        </div>)}
+        {!activeReminders.length ? <p className="text-sm">{t('unisport.no_reminders')}</p> :
+          <UnisportPersonalTable label={t('unisport.reminders')} dateLabel={t('unisport.table_opening')} syncSource="reminders"
+            rows={activeReminders.sort((a, b) => instant(a.opens) - instant(b.opens)).map(reminder => {
+              const start = instant(reminder.opens);
+              const source = byId.get(reminder.id);
+              const offer = source && instant(source.opens) === start ? source : {
+                id: reminder.id, title: reminder.title, opens: reminder.opens, closes: '', begin: '', end: '',
+                sport: source?.sport ?? '', level: '', location: '', address: '', status: '', free_places: '', cancelled: false, url: null,
+              };
+              return {
+                key: occurrenceKey(reminder.id, reminder.opens), name: reminder.title, date: unisportDate(reminder.opens, language),
+                calendar: { title: t('unisport.opening_calendar_title', { name: reminder.title }), start, end: NaN,
+                  reminder: true, uid: `sport-reminder-${reminder.id}-${start}` },
+                onOpen: () => openOffer(offer, true),
+                actions: <Button variant="ghost" onClick={() => update(data => ({
+                  ...data, reminders: data.reminders.filter(item => item.id !== reminder.id || item.opens !== reminder.opens),
+                }))}>{t('unisport.remove')}</Button>,
+              };
+            })} />}
       </section>
       {scope && affiliation && <section className={panel}>
         <h2 className="font-bold">{t('unisport.provider_bookmarks')}</h2>
@@ -528,8 +803,8 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
         })}
       </section>}
     </div>}
-    {detailOffer && <OfferDetail offer={scheduled.find(offer => offer.id === detailOffer.id && offer.begin === detailOffer.begin) ?? detailOffer}
-      credential={credential} actions={actions} onSport={openSport} onClose={() => {
+    {detailOffer && <OfferDetail offer={scheduled.find(offer => offer.id === detailOffer.offer.id && offer.begin === detailOffer.offer.begin) ?? detailOffer.offer}
+      logged={detailOffer.logged} credential={credential} actions={actions} onSport={openSport} onClose={() => {
         if (!navigationGuard.hasPendingOperations()) setDetailOffer(null);
       }} />}
   </div>;

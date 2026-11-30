@@ -59,6 +59,26 @@ def test_public_offer_format_keeps_lists_and_emphasis_without_markup_or_attribut
     ]
     assert public.present_offer(value, detail=True)['infos'] == [{'title': 'Equipment', 'content': info['content']}]
 
+def test_detail_projection_preserves_provider_bulleted_lists_without_markup_or_attributes():
+    value=raw()
+    value['generalInfos']=[{'title':'Content/program','content':
+        '<p>The price includes:</p><ul class="provider-list"><li><strong>Lift pass</strong></li>'
+        '<li>Certified mountain guides<br><img src=x onerror=alert(1)></li></ul>'}]
+    value['importantInfo']='<p><strong>Bring avalanche equipment.</strong></p>'
+    result=public.present_offer(value,detail=True,formatted=True)['infos'][0]
+    assert result['content']=='The price includes:\nLift pass\nCertified mountain guides'
+    assert result['format']==[
+        {'kind':'p','children':['The price includes:']},
+        {'kind':'ul','children':[
+            {'kind':'li','children':[{'kind':'strong','children':['Lift pass']}]},
+            {'kind':'li','children':['Certified mountain guides',{'kind':'br','children':[]}]},
+        ]},
+    ]
+    assert 'class' not in str(result['format']) and 'onerror' not in str(result['format'])
+    detail=public.present_offer(value,detail=True,formatted=True)
+    assert detail['important']=='Bring avalanche equipment.'
+    assert detail['important_format']==[{'kind':'p','children':[{'kind':'strong','children':['Bring avalanche equipment.']}]}]
+
 
 @pytest.fixture
 def upstream(monkeypatch):

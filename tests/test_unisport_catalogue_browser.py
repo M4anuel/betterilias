@@ -19,24 +19,31 @@ def offer(identifier=1):
         cancelled=False,url='https://www.sport.unibe.ch/offer',infos=[{'title':'Equipment','content':'Shoes and water. <script>window.unisportInjected=true</script>'}])
 
 
-def mock(page):
+def mock(page, items=None):
     calls=[];control={'fail':False,'deferred':None,'delay_saved':False}
     def handle(route):
         request=route.request;path=urlsplit(request.url).path;calls.append(path)
         assert request.method=='GET' and 'x-session-id' not in request.headers and 'cookie' not in request.headers
         if control['fail']:
             route.fulfill(status=502,content_type='application/json',body=json.dumps({'detail':'Synthetic refresh unavailable'}));return
-        if path.endswith('/catalogue'):data={'items':[offer(i) for i in range(1,26)],'sports':['Ball sports','Yoga'],'fetched_at':time.time(),'stale':False}
+        if path.endswith('/catalogue'):data={'items':items if items is not None else [offer(i) for i in range(1,26)],'sports':['Ball sports','Yoga'],'fetched_at':time.time(),'stale':False}
         elif '/offers/' in path:
-            item = offer(int(path.rsplit('/', 1)[-1]))
-            item['infos'].append({'title': 'What to bring', 'content': 'Shoes and water', 'format': [
-                {'kind': 'ul', 'children': [{'kind': 'li', 'children': [
-                    {'kind': 'strong', 'children': ['Shoes']}, ' and ', {'kind': 'em', 'children': ['water']},
+            detail={**offer(int(path.rsplit('/',1)[-1])), 'sport_url':'https://sport.unibe.ch/yoga',
+                'important':'Bring your student ID.', 'important_format':[
+                    {'kind':'p','children':[{'kind':'strong','children':['Bring your student ID.']}]}], 'infos':[
+                    {'title':'Equipment','content':'Shoes and water. <script>window.unisportInjected=true</script>'},
+                    {'title':'Content/program','content':'The price includes: lift pass and mountain guides.', 'format':[
+                        {'kind':'p','children':['The price includes:']},
+                        {'kind':'ul','children':[{'kind':'li','children':['Lift pass']},
+                            {'kind':'li','children':['Certified mountain guides']}]}]},
+                ]}
+            detail['infos'].append({'title':'What to bring','content':'Shoes and water','format':[
+                {'kind':'ul','children':[{'kind':'li','children':[
+                    {'kind':'strong','children':['Shoes']},' and ',{'kind':'em','children':['water']},
                 ]}]},
-                {'kind': 'img', 'children': [], 'src': 'https://example.test/photo.png'},
+                {'kind':'img','children':[],'src':'https://example.test/photo.png'},
             ]})
-            data = {'offer': {**item, 'sport_url': 'https://sport.unibe.ch/yoga', 'important': 'Bring your student ID.'},
-                    'fetched_at': time.time(), 'stale': False}
+            data={'offer':detail,'fetched_at':time.time(),'stale':False}
         else:
             assert request.headers['x-unisport-scope']=='a'*64
             if control['delay_saved']:control['deferred']=route;return
@@ -85,6 +92,7 @@ def test_cached_catalogue_filter_details_focus_and_bookmarks(workflow_page,width
     modal.get_by_role('heading', name='Equipment', exact=True).wait_for()
     assert modal.locator('details, article').count() == 0
     modal.get_by_role('heading', name=tr['unisport.offer_important'], exact=True).wait_for()
+    assert modal.locator('strong',has_text='Bring your student ID.').is_visible()
     info_link = modal.get_by_role('link', name=tr['unisport.about_sport'], exact=True)
     assert info_link.get_attribute('href') == 'https://sport.unibe.ch/yoga'
     info_link.focus()
@@ -96,6 +104,10 @@ def test_cached_catalogue_filter_details_focus_and_bookmarks(workflow_page,width
     assert supplied_list.locator('strong').inner_text() == 'Shoes'
     assert supplied_list.locator('em').inner_text() == 'water'
     assert modal.locator('img').count() == 0
+
+    listing=modal.locator('ul').filter(has_text='Lift pass')
+    assert listing.locator('li').all_text_contents()==['Lift pass','Certified mountain guides']
+    assert listing.evaluate("element => getComputedStyle(element).listStyleType")=='disc'
     shot(page,f'detail-{width}-{height}-{code}-{scheme}')
     page.mouse.click(1, 1)
     modal.wait_for(state='hidden')
@@ -113,6 +125,61 @@ def test_cached_catalogue_filter_details_focus_and_bookmarks(workflow_page,width
     modal.get_by_role('link', name='Yoga', exact=True).click()
     modal.wait_for(state='hidden')
     page.get_by_role('heading', name='Yoga', exact=True).wait_for()
+
+
+@pytest.mark.parametrize('width,code,scheme', [(320, 'de', 'dark'), (1280, 'en', 'light')])
+def test_explore_filters_full_catalogue_and_limits_rendered_offers(workflow_page, width, code, scheme):
+    page = workflow_page
+    page.set_viewport_size({'width': width, 'height': 900})
+    tr = language(page, code, scheme)
+    early = {**offer(26), 'title': 'Early practice', 'begin': '2026-12-02T06:00:00+01:00'}
+    items = [*(offer(i) for i in range(1, 26)), early]
+    calls, _ = mock(page, items)
+    page.add_style_tag(content='.unisport-workspace::-webkit-scrollbar { width: 16px; }')
+    workspace = page.locator('#audit-root')
+    workspace.evaluate("(element) => element.classList.add('unisport-workspace')")
+    mount(page)
+    results = page.get_by_role('region', name=tr['unisport.explore_results'])
+    results.get_by_role('article', name='Volleyball', exact=True).wait_for()
+    assert results.get_by_role('article').count() == 24
+    overflowing_width = workspace.evaluate('(element) => element.clientWidth')
+    assert workspace.evaluate('(element) => element.scrollHeight > element.clientHeight')
+    results.get_by_role('button', name=tr['unisport.show_more']).click()
+    assert results.get_by_role('article').count() == 25
+
+    search = page.get_by_role('searchbox', name=tr['unisport.search_sports'])
+    search.fill('Yoga 25')
+    results.get_by_role('article', name='Yoga 25', exact=True).wait_for()
+    assert results.get_by_role('article').count() == 1
+    if width == 1280:
+        assert workspace.evaluate('(element) => element.scrollHeight === element.clientHeight')
+        assert workspace.evaluate('(element) => element.clientWidth') == overflowing_width
+    search.fill('')
+    tuesday = page.get_by_role('button', name=tr['calendar.weekday_full.tu'], exact=True)
+    wednesday = page.get_by_role('button', name=tr['calendar.weekday_full.we'], exact=True)
+    assert tuesday.evaluate('(button) => button.getBoundingClientRect().right <= button.nextElementSibling.getBoundingClientRect().left')
+    tuesday.click()
+    wednesday.click()
+    assert tuesday.get_attribute('aria-pressed') == wednesday.get_attribute('aria-pressed') == 'true'
+    start = page.get_by_role('slider', name=tr['unisport.starts_after'])
+    end = page.get_by_role('slider', name=tr['unisport.starts_before'])
+    assert start.get_attribute('aria-valuetext') == '07:00'
+    assert end.get_attribute('aria-valuetext') == '21:00'
+    start.press('ArrowLeft')
+    assert start.get_attribute('aria-valuetext') == '06:00'
+    end.scroll_into_view_if_needed()
+    timeline = end.bounding_box()
+    y = timeline['y'] + timeline['height'] / 2
+    x = lambda hour: timeline['x'] + 22 + (timeline['width'] - 44) * (hour - 5) / 18
+    page.mouse.move(x(21), y)
+    page.mouse.down()
+    page.mouse.move(x(17), y, steps=5)
+    page.mouse.up()
+    assert end.get_attribute('aria-valuetext') == '17:00'
+    results.get_by_role('article', name='Early practice', exact=True).wait_for()
+    assert results.get_by_role('article').count() == 1
+    assert calls == ['/api/unisport/catalogue']
+    shot(page, f'explore-time-{width}-{code}-{scheme}')
 
 
 def test_refresh_failure_keeps_cache_and_new_account_rejects_old_response(workflow_page):

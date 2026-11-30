@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Clock, ExternalLink, MapPin } from 'lucide-react';
 import { t, useLanguage } from '../lib/i18n';
-import { unisportFetch } from '../lib/unisport';
+import { UnisportHttpError, unisportFetch } from '../lib/unisport';
 import { clearPrivate } from '../lib/unisportCache';
-import { cardOfferType, instant, sportClock, type UnisportOffer } from '../lib/unisportOffers';
+import { cardOfferType, hasFreeOfferCost, instant, sportClock, type UnisportOffer } from '../lib/unisportOffers';
 import { useNavigationGuard } from '../lib/navigationGuard';
 import { Button } from './ui/Button';
 import { DialogShell } from './ui/DialogShell';
@@ -20,9 +20,12 @@ type Operation = {
   confirmation: string; provider_status: string; reason?: string; expires_at: number;
   cancellation_still_registered?: boolean;
 };
+export type InlineBookingResult = { tone: 'success' | 'warning' | 'error'; message: string; onCheck?: () => void };
 type Props = {
   credential: string; scope: string; affiliation: string; offerId: number; begin: string;
   kind?: 'auto' | 'apply' | 'cancel'; quick?: boolean; onChanged?: () => void; onBookingClosed?: () => void;
+  onDialogOpenChange?: (open: boolean) => void;
+  onInlineResult?: (result: InlineBookingResult | null) => void;
   cardAction?: boolean;
   offer?: UnisportOffer;
 };
@@ -37,7 +40,7 @@ const profileFields: Record<string, string> = {
 
 const feeTitles = new Set(['cancellation costs', 'cancellation fee', 'cancellation fees',
   'annullationskosten', 'stornokosten', 'stornogebühr', 'abmeldekosten', 'abmeldegebühr']);
-const noFeePattern = /^(?:none|no fees?|keine|keine gebühren)[.!]?$/i;
+const noFeePattern = /^(?:none|no fees?|keine|keine gebühren|free|gratis|kostenlos|chf\s*0(?:[.,]00?)?|0(?:[.,]00?)?(?:\s*chf)?)[.!]?$/i;
 
 function cancellationFees(offer: UnisportOffer) {
   return offer.infos?.filter(info => feeTitles.has(info.title.trim().toLowerCase())) ?? [];
@@ -52,18 +55,23 @@ function hasOnlyFreeCancellationTerms(offer: UnisportOffer) {
 function isInlineDailyCancel(offer: UnisportOffer) {
   if (cardOfferType(offer) !== 'daily' || offer.outage) return false;
   const fees = cancellationFees(offer);
-  const costTitles = new Set(['costs', 'cost', 'kosten']);
-  const hasFreeCost = offer.infos?.some(info =>
-    costTitles.has(info.title.trim().toLowerCase()) && noFeePattern.test(info.content.trim())) ?? false;
-  return (fees.length > 0 || hasFreeCost) && fees.every(info => noFeePattern.test(info.content.trim()));
+  return (fees.length > 0 || hasFreeOfferCost(offer.infos)) && fees.every(info => noFeePattern.test(info.content.trim()));
 }
 
+function isInlineCancelEligible(offer: UnisportOffer) {
+  return hasOnlyFreeCancellationTerms(offer) || isInlineDailyCancel(offer);
+}
+
+const cancelFeeMention = /\b(?:fee|fees|cost|costs|charge|charges|penalty|kosten|gebühr|gebühren|stornokosten|stornogebühr|annullationskosten|abmeldekosten|abmeldegebühr|chf|fr\.?)\b/i;
+
 function isGenericCancelConfirmation(text: string) {
-  return /^(?:willst du dich wirklich abmelden|möchtest du dich wirklich abmelden|do you really want to (?:cancel|unregister)|are you sure you want to (?:cancel|unregister))\??[.!]?$/i.test(text.trim());
+  const cleanText = text.trim();
+  if (!cleanText || cleanText.length > 240 || cancelFeeMention.test(cleanText)) return false;
+  return /(?:abmelden|stornieren|zurückziehen|cancel|unregister|unsubscribe|withdraw)/i.test(cleanText);
 }
 
 /** One mounted instance owns its form draft and exact account/occurrence receipt. */
-export function UnisportBooking({ credential, scope, affiliation, offerId, begin, kind = 'auto', quick = false, onChanged, onBookingClosed, cardAction, offer }: Props) {
+export function UnisportBooking({ credential, scope, affiliation, offerId, begin, kind = 'auto', quick = false, onChanged, onBookingClosed, onDialogOpenChange, onInlineResult, cardAction, offer }: Props) {
   const language = useLanguage();
   const prefix = useId();
   const [operation, setOperation] = useState<Operation | null>(null);
@@ -73,8 +81,10 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [errorTone, setErrorTone] = useState<'error' | 'warning'>('error');
   const [needsCheck, setNeedsCheck] = useState(false);
   const [inlineCancel, setInlineCancel] = useState<'waiting' | 'armed' | null>(null);
+  const armDelay = useRef(500);
   const pending = useRef(false), alive = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const applyKey = 'betterilias_unisport_booking:' + JSON.stringify([scope, affiliation, offerId, begin]);
@@ -88,10 +98,27 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
   useNavigationGuard({ isDirty: Object.keys(answers).length > 0 && operation?.phase === 'form', isPending: busy });
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => {
-    if (inlineCancel !== 'waiting') return;
-    const timer = window.setTimeout(() => setInlineCancel('armed'), 500);
-    return () => window.clearTimeout(timer);
-  }, [inlineCancel]);
+    if (inlineCancel === 'waiting') {
+      const timer = window.setTimeout(() => setInlineCancel('armed'), armDelay.current);
+      return () => window.clearTimeout(timer);
+    }
+    if (inlineCancel === 'armed') {
+      const timer = window.setTimeout(() => {
+        setInlineCancel(null);
+        setOperation(null);
+        setReceipt(null);
+        try { sessionStorage.removeItem(key); } catch { /* ignore */ }
+      }, 5000);
+      return () => window.clearTimeout(timer);
+    }
+  }, [inlineCancel, key]);
+  const prevOpen = useRef(false);
+  useEffect(() => {
+    if (prevOpen.current !== open) {
+      prevOpen.current = open;
+      onDialogOpenChange?.(open);
+    }
+  }, [open, onDialogOpenChange]);
   useEffect(() => {
     if (!open || !operation) return;
     const heading = dialog.current?.querySelector('h2');
@@ -114,7 +141,7 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
   }
   async function run(action: () => Promise<Operation>, showWhilePending = true, keepInline?: (next: Operation) => boolean) {
     if (pending.current) return;
-    pending.current = true; setBusy(true); setError('');
+    pending.current = true; setBusy(true); setError(''); setErrorTone('error'); onInlineResult?.(null);
     if (showWhilePending) setOpen(true);
     let showResult = true;
     try {
@@ -125,8 +152,23 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
       }
     } catch (failure) {
       if (alive.current) {
-        setError(failure instanceof Error ? failure.message : t('unisport.read_failed'));
+        const isConflict = failure instanceof UnisportHttpError && failure.status === 409;
+        const message = failure instanceof Error ? failure.message : t('unisport.read_failed');
+        const tone = isConflict ? 'warning' : 'error';
+        setError(message);
+        setErrorTone(tone);
         setNeedsCheck(true);
+        if (!showWhilePending && onInlineResult) {
+          showResult = false;
+          onInlineResult({
+            tone,
+            message,
+            onCheck: isConflict ? () => {
+              if (operation?.intent || receipt) checkInline();
+              else start();
+            } : undefined,
+          });
+        }
       }
     } finally {
       pending.current = false;
@@ -134,22 +176,65 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
     }
   }
   const check = () => void run(() => request(`/bookings/${operation?.intent || receipt}`));
+  const checkInline = () => void run(
+    () => request(`/bookings/${operation?.intent || receipt}`),
+    false,
+    next => {
+      if (!onInlineResult) return false;
+      if (next.phase === 'confirmed') {
+        onInlineResult({
+          tone: 'success',
+          message: next.kind === 'cancel'
+            ? t('unisport.cancellation_confirmed')
+            : next.provider_status
+              ? `${t('unisport.registration_confirmed')} (${next.provider_status})`
+              : t('unisport.registration_confirmed'),
+        });
+        onBookingClosed?.();
+        return true;
+      }
+      if (next.phase === 'rejected') {
+        onInlineResult({
+          tone: 'error',
+          message: next.cancellation_still_registered
+            ? t('unisport.cancellation_still_registered')
+            : next.reason || t('unisport.booking_rejected'),
+        });
+        return true;
+      }
+      if (next.phase === 'uncertain' || next.phase === 'dispatched') {
+        onInlineResult({ tone: 'warning', message: t('unisport.booking_uncertain'), onCheck: checkInline });
+        return true;
+      }
+      return false;
+    },
+  );
   const start = () => {
     if (pending.current || inlineCancel === 'waiting') return;
     if (inlineCancel === 'armed' && operation) {
+      const inlineEligible = isInlineCancelEligible(operation.offer);
       setInlineCancel(null);
       void run(async () => {
         const started = await request(`/bookings/${operation.intent}`, 'POST', { step: 'start' });
         if (!alive.current || started.phase !== 'confirmation' ||
-            !isInlineDailyCancel(started.offer) || !isGenericCancelConfirmation(started.confirmation)) {
+            !(inlineEligible || isInlineCancelEligible(started.offer)) ||
+            !isGenericCancelConfirmation(started.confirmation)) {
           return started;
         }
         receive(started);
         return request(`/bookings/${started.intent}`, 'POST', { step: 'confirm' });
       }, false, next => {
-        if (next.phase !== 'confirmed') return false;
-        onBookingClosed?.();
-        return true;
+        if (next.phase === 'confirmed') {
+          const message = t('unisport.cancellation_confirmed_named', { title: offer?.title || next.offer.title });
+          window.dispatchEvent(new CustomEvent('unisport-cancel-notice', { detail: { message } }));
+          onBookingClosed?.();
+          return true;
+        }
+        if (onInlineResult && (next.phase === 'uncertain' || next.phase === 'dispatched')) {
+          onInlineResult({ tone: 'warning', message: t('unisport.booking_uncertain'), onCheck: checkInline });
+          return true;
+        }
+        return false;
       });
       return;
     }
@@ -159,6 +244,7 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
       return;
     }
     if (receipt) { check(); return; }
+    const startedAt = Date.now();
     void run(async () => {
       const prepared = await request(`/offers/${offerId}/booking`, 'POST', { kind, begin });
       if (!quick || !alive.current || prepared.phase !== 'ready') return prepared;
@@ -166,10 +252,40 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
       // without entering another write path.
       receive(prepared);
       return request(`/bookings/${prepared.intent}`, 'POST', { step: 'quick' });
-    }, !quick && kind !== 'cancel', prepared => {
-      if (kind !== 'cancel' || prepared.kind !== 'cancel' || prepared.phase !== 'ready' ||
-          !(hasOnlyFreeCancellationTerms(prepared.offer) || isInlineDailyCancel(prepared.offer))) return false;
-      setInlineCancel('waiting');
+    }, !quick && kind !== 'cancel', next => {
+      if (quick && onInlineResult && next.kind === 'apply') {
+        if (next.phase === 'confirmed') {
+          onInlineResult({
+            tone: 'success',
+            message: next.provider_status
+              ? `${t('unisport.registration_confirmed')} (${next.provider_status})`
+              : t('unisport.registration_confirmed'),
+          });
+          onBookingClosed?.();
+          return true;
+        }
+        if (next.phase === 'rejected') {
+          onInlineResult({ tone: 'error', message: next.reason || t('unisport.booking_rejected') });
+          return true;
+        }
+        if (next.phase === 'expired') {
+          onInlineResult({ tone: 'warning', message: t('unisport.intent_expired') });
+          return true;
+        }
+        if (next.phase === 'uncertain' || next.phase === 'dispatched') {
+          onInlineResult({ tone: 'warning', message: t('unisport.booking_uncertain'), onCheck: checkInline });
+          return true;
+        }
+      }
+      if (kind !== 'cancel' || next.kind !== 'cancel' || next.phase !== 'ready' ||
+          !isInlineCancelEligible(next.offer)) return false;
+      const remaining = Math.max(0, 500 - (Date.now() - startedAt));
+      if (remaining === 0) {
+        setInlineCancel('armed');
+      } else {
+        armDelay.current = remaining;
+        setInlineCancel('waiting');
+      }
       return true;
     });
   };
@@ -243,15 +359,41 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
     </div>;
   }
 
-  return <>
-    <Button variant={inlineCancel ? 'danger' : cardAction ? 'ghost' : quick ? 'primary' : 'outline'}
-      disabled={inlineCancel === 'waiting'} loading={busy && !open} onClick={start}
-      className={cardAction ? `unisport-register-button w-full !rounded-none !px-1 ${kind === 'cancel'
-        ? inlineCancel ? 'disabled:!cursor-not-allowed disabled:!opacity-100' : 'text-rose-800 dark:text-rose-200'
-        : 'text-teal-800 dark:text-teal-300'}` : inlineCancel ? 'disabled:!cursor-not-allowed disabled:!opacity-100' : undefined}>
-      {t(inlineCancel ? 'unisport.confirm_cancellation' : cardAction ? kind === 'cancel' ? 'unisport.card_cancel' : 'unisport.card_register'
-        : kind === 'cancel' ? 'unisport.cancel_registration' : quick ? 'unisport.register_now' : 'unisport.manage_registration')}
+  const quickBusy = quick && busy && !open;
+  const cancelPreparing = kind === 'cancel' && !operation && busy && !open;
+  const inlineConfirming = Boolean(inlineCancel) || cancelPreparing;
+  const quickConfirmed = quick && operation?.kind === 'apply' && operation.phase === 'confirmed';
+  const actionLabel = quickBusy ? (
+    <span className="inline-flex items-baseline whitespace-nowrap">
+      {t('unisport.registering')}
+      <span className="unisport-registering-dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span>
+    </span>
+  ) : quickConfirmed ? t('unisport.registered')
+    : t(inlineConfirming ? 'unisport.confirm_cancellation' : cardAction ? kind === 'cancel' ? 'unisport.card_cancel' : 'unisport.card_register'
+      : kind === 'cancel' ? 'unisport.cancel_registration' : quick ? 'unisport.register_now' : 'unisport.manage_registration');
+
+  const actionButton = (
+    <Button variant={inlineConfirming ? 'danger' : cardAction ? 'ghost' : quick ? 'primary' : 'outline'}
+      disabled={inlineCancel === 'waiting' || quickBusy || cancelPreparing} aria-busy={quickBusy || cancelPreparing || undefined}
+      loading={busy && !open && !quick && !cancelPreparing} onClick={start}
+      className={`${cardAction ? 'unisport-register-button w-full !rounded-none' : ''}
+        ${kind === 'cancel' ? 'transition-[background-color,border-color,color] duration-200 motion-reduce:transition-none' : ''}
+        ${inlineConfirming ? 'relative overflow-hidden whitespace-nowrap !px-2 disabled:!cursor-not-allowed disabled:!opacity-100'
+          : kind === 'cancel' ? 'relative !px-7 [&>svg]:absolute [&>svg]:start-1.5'
+          : cardAction ? '!px-1' : ''}
+        ${quickBusy ? 'disabled:!opacity-100' : ''}
+        ${!inlineConfirming && cardAction ? (kind === 'cancel' ? 'text-rose-800 dark:text-rose-300' : 'text-teal-800 dark:text-teal-300') : ''}`}>
+      {inlineConfirming && (
+        <span aria-hidden="true"
+          className="unisport-cancel-progress pointer-events-none absolute inset-0 origin-left bg-rose-900/60 dark:bg-rose-900/65" />
+      )}
+      <span key={kind === 'cancel' ? (inlineConfirming ? 'confirm' : 'cancel') : undefined}
+        className={kind === 'cancel' ? 'unisport-cancel-label relative z-10' : undefined}>{actionLabel}</span>
     </Button>
+  );
+
+  return <>
+    {actionButton}
     {open && <DialogShell ref={dialog} title={displayed?.title ? `${title} – ${displayed.title}` : title}
       headerMeta={sport && <a href={`?${sportParams}`} className="inline-flex min-h-11 items-center text-sm font-semibold text-teal-800 underline dark:text-teal-300">{sport}</a>}
       footer={(canSubmit || officialUrl) && <div className={`grid items-center gap-2 ${canSubmit && officialUrl ? 'grid-cols-2' : ''}`}>
@@ -274,7 +416,9 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
           {venue && <p className="flex items-start gap-2"><MapPin size={16} className="mt-0.5 shrink-0" aria-hidden="true" /><span>{venue}</span></p>}
         </div>}
         {busy && <p role="status">{t('unisport.booking_pending')}</p>}
-        {error && <ErrorNotice message={error} connectionInline />}
+        {error && (errorTone === 'warning'
+          ? <FeedbackBanner tone="warning" message={error} />
+          : <ErrorNotice message={error} connectionInline />)}
         {operation && <>
           {phase === 'ready' && <>
             <FeedbackBanner tone="warning" message={t(operation.kind === 'apply' ? 'unisport.booking_terms' : 'unisport.cancel_terms')} />
@@ -296,10 +440,19 @@ export function UnisportBooking({ credential, scope, affiliation, offerId, begin
           {canSubmit && <form id={prefix + '-booking-form'} action={`/api/unisport/bookings/${operation.intent}`} method="post" aria-labelledby={prefix + '-form-title'}
             className="space-y-4" onSubmit={event => {
               event.preventDefault();
-              void run(() => request(`/bookings/${operation.intent}`, 'POST', {
-                step: phase === 'form' ? 'answers' : phase === 'confirmation' ? 'confirm' : 'start',
-                answers: Object.fromEntries(operation.fields.filter(active).map(field => [field.id, answers[field.id] || []])),
-              }));
+              void run(async () => {
+                const step = phase === 'form' ? 'answers' : phase === 'confirmation' ? 'confirm' : 'start';
+                const next = await request(`/bookings/${operation.intent}`, 'POST', {
+                  step,
+                  answers: Object.fromEntries(operation.fields.filter(active).map(field => [field.id, answers[field.id] || []])),
+                });
+                if (step === 'start' && operation.kind === 'cancel' && alive.current &&
+                    next.phase === 'confirmation' && isGenericCancelConfirmation(next.confirmation)) {
+                  receive(next);
+                  return request(`/bookings/${next.intent}`, 'POST', { step: 'confirm' });
+                }
+                return next;
+              });
             }}>
             <h3 id={prefix + '-form-title'} className="font-semibold">{t(phase === 'form' ? 'unisport.additional_details' : 'unisport.confirm_action')}</h3>
             <fieldset disabled={busy} className="min-w-0 space-y-4">

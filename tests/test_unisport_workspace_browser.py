@@ -55,7 +55,7 @@ def test_explore_schedule_conflicts_and_opening_reminders(workflow_page, width, 
     screenshots = ROOT / 'scratch' / 'unisport-redesign-checks'
     screenshots.mkdir(parents=True, exist_ok=True)
     now = datetime.now(timezone.utc)
-    start = (now + timedelta(days=2)).replace(hour=17, minute=30, second=0, microsecond=0)
+    start = (now + timedelta(days=1, hours=4)).replace(minute=30, second=0, microsecond=0)
     end = start + timedelta(minutes=75)
     reg_open = (start - timedelta(days=1, hours=3)).isoformat()
     registered = {**offer(), 'title': 'Volley evening', 'sport': 'Volleyball',
@@ -80,12 +80,30 @@ def test_explore_schedule_conflicts_and_opening_reminders(workflow_page, width, 
                    'registration_state': 1}
     open_tennis = {**next_tennis, 'id': 7}
     application = {**registered, 'status': 8, 'registration': 'Confirmed by provider'}
+    old_application = {'id': 57, 'title': 'Logged badminton', 'status': 8, 'archived': True,
+                       'begin': (start - timedelta(days=30)).isoformat(), 'end': (end - timedelta(days=30)).isoformat()}
     tennis_applications = [{**tennis, 'status': 8}, {**tennis, 'id': 6, 'status': 8, 'freePlaces': '0',
                            'begin': (start - timedelta(hours=5)).isoformat(),
                            'end': (start - timedelta(hours=4)).isoformat()}]
 
+    autosign_rules = []
+
     def mock(route):
         path = urlsplit(route.request.url).path
+        if path.endswith('/autosign'):
+            if route.request.method == 'POST':
+                body = route.request.post_data_json
+                rule = {'id': 'r1', 'offer_id': body['offer_id'], 'begin': body['begin'], 'mode': body['mode'],
+                        'opens_at': None, 'title': body.get('title', ''), 'status': 'scheduled', 'last_error': ''}
+                autosign_rules[:] = [r for r in autosign_rules if r['offer_id'] != rule['offer_id']] + [rule]
+                route.fulfill(content_type='application/json', body=json.dumps({'rule': rule}))
+                return
+            if route.request.method == 'DELETE':
+                autosign_rules.clear()
+                route.fulfill(content_type='application/json', body=json.dumps({'deleted': 1}))
+                return
+            route.fulfill(content_type='application/json', body=json.dumps({'items': autosign_rules}))
+            return
         assert route.request.method == 'GET'
         if path.endswith('/connection'):
             data = {'phase': 'connected', 'affiliation': 'student', 'scope': 'a' * 64}
@@ -94,7 +112,10 @@ def test_explore_schedule_conflicts_and_opening_reminders(workflow_page, width, 
                     'sports': ['Volleyball', 'Yoga', 'Climbing', 'Tennis'],
                     'fetched_at': now.timestamp(), 'stale': False}
         elif path.endswith('/applications'):
-            data = {'items': [application, *tennis_applications], 'fetched_at': now.timestamp()}
+            data = {'items': [application, *tennis_applications, old_application], 'fetched_at': now.timestamp()}
+        elif path.endswith('/offers/57'):
+            route.fulfill(status=404, content_type='application/json', body='{}')
+            return
         elif path.endswith('/offers/2'):
             data = {'offer': opening, 'fetched_at': now.timestamp()}
         elif path.endswith('/offers/1'):
@@ -168,8 +189,8 @@ def test_explore_schedule_conflicts_and_opening_reminders(workflow_page, width, 
     page.keyboard.press('Space')
     assert auto.get_attribute('aria-pressed') == 'true'
     auto.locator('.unisport-autosign-check').wait_for()
-    once_label = f"{tr['unisport.autosign_preview']} · {tr['unisport.autosign_once']}"
-    weekly_label = f"{tr['unisport.autosign_preview']} · {tr['unisport.autosign_weekly']}"
+    once_label = f"{tr['unisport.autosign_scheduled']} · {tr['unisport.autosign_once']}"
+    weekly_label = f"{tr['unisport.autosign_scheduled']} · {tr['unisport.autosign_weekly']}"
     assert auto.get_by_text(once_label, exact=True).is_visible()
     page.evaluate('toggleAutoSignIn(false)')
     assert not auto.is_visible()
@@ -266,10 +287,24 @@ def test_explore_schedule_conflicts_and_opening_reminders(workflow_page, width, 
     nav.get_by_role('button', name=tr['unisport.my_sport'], exact=True).click()
     page.get_by_role('article', name='Flow training', exact=True).get_by_role('button', name=tr['unisport.autosign_in'], exact=True).wait_for()
     page.get_by_role('listitem').get_by_role('button', name='Yoga', exact=True).wait_for()
-    with page.expect_download() as event:
-        page.get_by_role('button', name=tr['unisport.add_calendar'], exact=True).click()
-    calendar = Path(event.value.path()).read_text(encoding='utf-8')
-    assert 'BEGIN:VALARM' in calendar and 'TRIGGER:-PT5M' in calendar and 'Flow training' in calendar
+    registrations = page.get_by_role('table', name=tr['unisport.applications'])
+    history = page.get_by_role('checkbox', name=tr['unisport.show_registration_history'])
+    old = registrations.get_by_role('row').filter(has_text='Logged badminton')
+    assert not old.is_visible()
+    history.check()
+    assert old.get_by_role('checkbox').is_checked()
+    assert not old.get_by_role('button', name=tr['unisport.participants'], exact=True).is_visible()
+    assert not old.get_by_role('button', name=tr['unisport.cancel_registration'], exact=True).is_visible()
+    old.get_by_role('button', name='Logged badminton').click()
+    archived_dialog = page.get_by_role('dialog', name='Logged badminton')
+    archived_dialog.get_by_text(tr['unisport.logged_offer_fallback'], exact=True).wait_for()
+    assert archived_dialog.get_by_text(tr['unisport.on_registration_list'], exact=True).is_visible()
+    page.keyboard.press('Escape')
+    archived_dialog.wait_for(state='hidden')
+    page.screenshot(path=str(screenshots / f'my-sport-{width}-{height}-{code}-{scheme}.png'))
+    reminders = page.get_by_role('heading', name=tr['unisport.reminders'], exact=True).locator('..')
+    assert reminders.get_by_role('checkbox').first.is_checked()
+    assert reminders.get_by_role('button', name=tr['unisport.remove'], exact=True).is_visible()
     opening.update(begin=(start + timedelta(days=7, hours=2)).isoformat(), end=(end + timedelta(days=7, hours=2)).isoformat(),
                    location='Next week hall')
     page.get_by_role('button', name=tr['unisport.refresh'], exact=True).click()

@@ -79,6 +79,30 @@ async def test_mutation_invalidates_all_connections_of_that_account_and_blocks_o
     with auth.database() as db:assert db.execute('SELECT count(*) FROM unisport_applications_cache').fetchone()[0]==1
 
 
+@pytest.mark.asyncio
+async def test_history_survives_feed_rollover_and_stays_private():
+    user = account()
+    past = {'id': 42, 'title': 'Past sport', 'status': 8,
+            'begin': '2025-01-15T16:00:00+01:00', 'end': '2025-01-15T17:00:00+01:00',
+            'provider_secret': 'do not archive'}
+    rows = [past, {**past, 'id': 43, 'status': 9},
+            {**past, 'id': 44, 'begin': '2100-01-15T15:00:00+00:00'}]
+
+    async def load():
+        return rows
+
+    await cache.snapshot('owner', 'state', user, 'en', load, lambda: None)
+    assert cache.with_history(user, rows) == rows
+    await cache.invalidate(user)
+    saved = cache.with_history(user, [])
+    assert saved == [{'id': 42, 'title': 'Past sport', 'status': 8,
+                      'begin': past['begin'], 'end': past['end'], 'archived': True}]
+    assert not cache.with_history(account(affiliation='staff'), [])
+    assert not cache.with_history(account(subject='someone-else'), [])
+    await cache.invalidate(user, cancelled=(42, '2025-01-15T15:00:00Z'))
+    assert not cache.with_history(user, [])
+
+
 def test_http_legacy_list_snapshot_refresh_and_affiliation_guard(monkeypatch):
     from backend.api.routes import unisport as routes
     owner=auth.digest('x'*43);state='state';data=dict(phase='connected',token='synthetic-token',subject='synthetic',affiliation='student')

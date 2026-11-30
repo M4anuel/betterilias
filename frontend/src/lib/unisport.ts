@@ -5,6 +5,10 @@ export class UnisportCompanionError extends Error {
   code: string;
   constructor(code: string, key: TranslationKey) { super(t(key)); this.code = code; }
 }
+export class UnisportHttpError extends Error {
+  status: number;
+  constructor(message: string, status: number) { super(message); this.status = status; }
+}
 export function unisportCredential(): string {
   let credential = localStorage.getItem(KEY);
   if (!credential || !/^[A-Za-z0-9_-]{43}$/.test(credential)) {
@@ -26,7 +30,7 @@ export async function unisportFetch<T>(path: string, credential: string, method 
   });
   const data = await response.json().catch(() => null);
   if (response.status === 401 || response.headers.get('X-Unisport-Connection-Changed') === '1') window.dispatchEvent(new Event('unisport-connection-changed'));
-  if (!response.ok) throw new Error(typeof data?.detail === 'string' ? data.detail : t('unisport.read_failed'));
+  if (!response.ok) throw new UnisportHttpError(typeof data?.detail === 'string' ? data.detail : t('unisport.read_failed'), response.status);
   return data as T;
 }
 

@@ -6,6 +6,7 @@ on failure, explicitly marked stale. Refreshes coalesce across local workers.
 """
 import asyncio
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import re
@@ -97,6 +98,59 @@ def public_url(value):
     return None
 
 
+_FREE_COST_RE = re.compile(
+    r'^(?:none|no fees?|keine|keine gebühren|free|gratis|kostenlos|chf\s*0(?:[.,]00?)?|0(?:[.,]00?)?(?:\s*chf)?)[.!]?$',
+    re.IGNORECASE,
+)
+
+
+def has_free_cost(infos) -> bool:
+    """Return True when generalInfos specifies a single zero-cost entry."""
+    costs = [
+        str(item.get('content') or '').strip()
+        for item in infos
+        if isinstance(item, dict) and str(item.get('title') or '').strip().casefold() in ('costs', 'cost', 'kosten')
+    ]
+    return len(costs) == 1 and bool(_FREE_COST_RE.match(costs[0]))
+
+
+def _last_sunday_utc(year: int, month: int) -> datetime:
+    last = datetime(year, month + 1, 1, 1, tzinfo=timezone.utc) - timedelta(days=1)
+    return last - timedelta(days=(last.weekday() + 1) % 7)
+
+
+def _zurich_day(value: str):
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    utc = parsed.astimezone(timezone.utc)
+    dst = _last_sunday_utc(utc.year, 3) <= utc < _last_sunday_utc(utc.year, 10)
+    return (utc + timedelta(hours=2 if dst else 1)).date()
+
+
+def is_daily_offer(offer: dict) -> bool:
+    """Mirror frontend cardOfferType(offer) === 'daily'."""
+    if offer.get('registration_state') == 7:
+        return False
+    sport = str(offer.get('sport') or '').strip().casefold()
+    title = str(offer.get('title') or '').strip()
+    if sport == 'tennis' and re.match(r'^tennis (?:freies spiel|individual game)$', title, re.I):
+        return True
+    if re.search(r'\b(?:am vortag|the (?:day before|previous day))\b', str(offer.get('status') or ''), re.I):
+        return True
+    if offer.get('offer_type') != 'date_range':
+        begin_day = _zurich_day(str(offer.get('begin') or ''))
+        opens_day = _zurich_day(str(offer.get('opens') or ''))
+        if begin_day is not None and opens_day is not None and (begin_day - opens_day).days == 1:
+            return True
+    return False
+
+
 def present_offer(raw, *, detail=False, formatted=False):
     if not isinstance(raw, dict) or type(raw.get('id')) is not int or raw['id'] <= 0 or not isinstance(raw.get('title'), str):
         raise UnisportReadError('invalid_response')
@@ -135,13 +189,23 @@ def present_offer(raw, *, detail=False, formatted=False):
             result[key] = projected['content']
             if 'format' in projected:
                 result[f'{key}_format'] = projected['format']
-    if recurring and result['requires_confirmation'] is False:
-        infos = raw.get('generalInfos')
-        costs = [plain_html(text(item.get('content'))).strip().casefold()
-                 for item in (infos[:40] if isinstance(infos, list) else [])
-                 if isinstance(item, dict) and text(item.get('title')).strip().casefold() in ('costs', 'kosten')]
-        result['quick_candidate'] = (costs in (['none'], ['keine']) and
-                                     not any(text(raw.get(key)).strip() for key in ('importantInfo', 'specialInfo')))
+    raw_infos = raw.get('generalInfos')
+    if is_daily_offer(result) or (recurring and result['requires_confirmation'] is False):
+        cost_items = [
+            {'title': text(item.get('title')), 'content': plain_html(text(item.get('content')))}
+            for item in (raw_infos[:40] if isinstance(raw_infos, list) else [])
+            if isinstance(item, dict)
+        ]
+        if is_daily_offer(result):
+            if text(raw.get('outage')).strip():
+                result['quick_candidate'] = False
+            elif isinstance(raw_infos, list) and raw_infos:
+                result['quick_candidate'] = has_free_cost(cost_items)
+        else:
+            if any(text(raw.get(key)).strip() for key in ('importantInfo', 'specialInfo')):
+                result['quick_candidate'] = False
+            elif isinstance(raw_infos, list) and raw_infos:
+                result['quick_candidate'] = has_free_cost(cost_items)
     return result
 
 

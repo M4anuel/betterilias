@@ -128,7 +128,7 @@ def test_actual_bridge_rejects_unrelated_callback_and_cancels(tmp_path, bridge_s
         try:
             worker=context.service_workers[0] if context.service_workers else context.wait_for_event('serviceworker')
             setup=context.new_page(); setup.goto('chrome-extension://'+worker.url.split('/')[2]+'/setup.html')
-            setup.wait_for_function('document.body.dataset.ready==="1"')
+            setup.wait_for_selector('body[data-ready="1"]', state='attached')
             owner=context.new_page(); owner.goto(origin+'/owner'); owner.wait_for_timeout(200)
             message=transaction(origin,'pending')
             owner.evaluate('(message)=>postMessage(message,location.origin)',message)
