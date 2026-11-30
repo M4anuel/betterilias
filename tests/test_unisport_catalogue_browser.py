@@ -244,7 +244,9 @@ def test_catalogue_does_not_poll_every_30_seconds_and_polls_only_active_daily_of
         'status': 'Anmeldung am Vortag',
     }
     non_daily_offer = {
-        **offer(2, title='Beach Course', sport='Volleyball'),
+        **offer(2),
+        'title': 'Beach Course',
+        'sport': 'Volleyball',
         'opens': now_iso,
         'closes': later_iso,
         'begin': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 7 * 86400)),
@@ -277,10 +279,12 @@ def test_catalogue_does_not_poll_every_30_seconds_and_polls_only_active_daily_of
     catalogue_calls = [r for r in requests if r[0].endswith('/catalogue')]
     # Advancing 35s polls only the active daily offer (/offers/1?max_age=30), never /catalogue or non-daily /offers/2.
     places[0] = '2 places'
-    page.clock.fast_forward(35_000)
+    with page.expect_response(lambda response: '/api/unisport/offers/1?' in response.url):
+        page.clock.run_for(35_000)
     page.get_by_text('2 free places', exact=True).wait_for()
     assert len([r for r in requests if r[0].endswith('/catalogue')]) == len(catalogue_calls)
     assert ('/api/unisport/offers/1', 'max_age=30') in requests
     assert all(not r[0].endswith('/offers/2') for r in requests)
-    page.get_by_role('button', name=tr['unisport.refresh'], exact=True).click()
+    with page.expect_response(lambda response: '/api/unisport/catalogue?refresh=true' in response.url):
+        page.get_by_role('button', name=tr['unisport.refresh'], exact=True).click()
     assert ('/api/unisport/catalogue', 'refresh=true') in requests

@@ -18,6 +18,8 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
 
 ## Unisport integration (in progress)
 
+- [x] Keep the Cancel action for verified UniSport bookings when the public catalogue lists the session as drop-in (1.15.8).
+- [x] Keep active daily availability requests running across clock updates when the offer list stays the same (1.15.8).
 - [x] Compact the UniSport affiliation selector and place ILIAS help below the account controls (1.15.6).
 - [x] Align the UniSport sign-in shortcut and account controls in single rows when space allows (1.15.5).
 - [x] Link to UniSport-only sign-in from the disconnected UniSport view (1.15.4).

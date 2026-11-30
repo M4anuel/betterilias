@@ -267,15 +267,15 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
   const currentBookmarks = bookmarks?.key === bookmarksKey ? bookmarks.items : null;
 
   useEffect(() => onOffersLoaded?.(offers), [offers, onOffersLoaded]);
-  const activeDailyIds = useMemo(
+  const activeDailyKey = useMemo(
     () => (catalogue.data?.items ?? noOffers)
       .filter(item => cardOfferType(item) === 'daily' && hasActiveRegistration(item, now))
-      .map(item => item.id),
+      .map(item => item.id).join(','),
     [catalogue.data?.items, now],
   );
   const lastDailyCheck = useRef(0);
   useEffect(() => {
-    if (!catalogue.data || catalogue.loading || !activeDailyIds.length) return;
+    if (!catalogue.data || catalogue.loading || !activeDailyKey) return;
     let disposed = false;
     let controller: AbortController | null = null;
     let timer: number | undefined;
@@ -290,7 +290,7 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
       controller?.abort();
       const active = new AbortController();
       controller = active;
-      const queue = [...activeDailyIds];
+      const queue = activeDailyKey.split(',').map(Number);
       const worker = async () => {
         while (queue.length && !active.signal.aborted && !disposed) {
           const offerId = queue.shift();
@@ -336,7 +336,7 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
       controller?.abort();
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [activeDailyIds, catalogue.data, catalogue.loading, credential, language]);
+  }, [activeDailyKey, catalogue.data, catalogue.loading, credential, language]);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 15_000);
     return () => window.clearInterval(timer);
