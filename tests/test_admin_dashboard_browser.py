@@ -21,6 +21,15 @@ def test_admin_login_metrics_filters_pagination_and_expiry(local_site, width, he
     state = {'authenticated': False, 'expired': False, 'fail': False, 'hold': False, 'request_status': 'open'}
     requests, errors, held = [], [], []
     now = time.time()
+    sample_minutes = sorted(set(
+        [int(now // 60) * 60 - offset * 60 for offset in range(24 * 60, -1, -60)]
+        + [int(now // 60) * 60 - offset * 300 for offset in range(11, -1, -1)]
+    ))
+    outbound_samples = [dict(
+        minute=minute, requests=index * 10, rejected=index // 8,
+        queue_wait_seconds=index * 0.25, throttles=index // 12,
+        queued_peak=index % 4, active_peak=index % 7,
+    ) for index, minute in enumerate(sample_minutes)]
     events = [
         dict(id=103, timestamp=now, code='outbound.origin_not_allowed', category='security', level='WARNING', request_id='a' * 32, worker='b' * 16,
              route='/api/materials/{ref_id}/download', app_version='1.0.0', build='backend-1234567890abcdef',
@@ -58,7 +67,8 @@ def test_admin_login_metrics_filters_pagination_and_expiry(local_site, width, he
                 console_errors=0, last_write=now, writer_alive=True, retention_seconds=604800,
                 retained_counts={'request.completed': 1200, 'outbound.origin_not_allowed': 3},
                 retained_request_metrics=dict(count=1200, mean_ms=123.4, max_ms=900, server_errors=2)),
-                outbound=dict(requests=900, rejected=0, queue_wait_seconds=10, throttles=1, cooldown_until=0, queued=2),
+                outbound=dict(requests=900, rejected=0, queue_wait_seconds=10, throttles=1, cooldown_until=0, queued=2,
+                    history=dict(as_of=now, samples=outbound_samples)),
                 activity=dict(active=3, last_24_hours=17, as_of=now,
                     recent=[dict(start=now-3600+i*300, end=now-3600+(i+1)*300, count=i%4) for i in range(12)],
                     hourly=[dict(start=now-86400+i*3600, end=now-86400+(i+1)*3600, count=i%7) for i in range(24)]))
@@ -130,7 +140,7 @@ def test_admin_login_metrics_filters_pagination_and_expiry(local_site, width, he
         board.get_by_role('button', name=tr('requests.back'), exact=True).click()
         pw.expect(board.get_by_role('heading', name='Keyboard navigation', exact=True)).to_have_count(0)
         pw.expect(board.locator('article').get_by_text(tr('requests.status.planned'), exact=False)).to_be_visible()
-        charts = page.locator('.activity-chart')
+        charts = page.locator('.activity-section:not(#outbound-trends) .activity-chart')
         pw.expect(charts).to_have_count(2)
         slider = charts.first.get_by_role('slider')
         slider.focus()
@@ -143,6 +153,13 @@ def test_admin_login_metrics_filters_pagination_and_expiry(local_site, width, he
         charts.first.locator('summary').click()
         pw.expect(charts.first.locator('tbody tr')).to_have_count(12)
         charts.first.locator('summary').click()
+        outbound_charts = page.locator('#outbound-trends .outbound-chart')
+        pw.expect(page.get_by_role('heading', name=tr('admin.outbound_trends'), exact=True)).to_be_visible()
+        pw.expect(outbound_charts).to_have_count(4)
+        pw.expect(outbound_charts.first.locator('polyline')).to_have_count(3)
+        outbound_charts.first.locator('summary').click()
+        pw.expect(outbound_charts.first.locator('tbody tr')).to_have_count(12)
+        outbound_charts.first.locator('summary').click()
         page.locator('.admin-event summary').first.click()
         pw.expect(page.get_by_text('a' * 32, exact=True)).to_be_visible()
         pw.expect(page.get_by_text('/api/materials/{ref_id}/download', exact=True)).to_be_visible()

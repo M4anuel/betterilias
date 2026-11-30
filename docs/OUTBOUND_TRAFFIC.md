@@ -99,6 +99,13 @@ python -c "from backend.outbound_budget import OutboundBudget; print(OutboundBud
 `queue_wait_seconds` is cumulative admitted-request wait. `queued` excludes
 expired tickets. Counters are not a full metrics system or admin dashboard.
 
+When the private admin dashboard is enabled, each backend worker samples
+anonymous aggregate counters once per minute into `outbound_samples` in the
+same SQLite database. Samples retain only request totals, rejected/throttled
+counts, queue wait and peak queue/slot counts for seven days. They contain no
+tenant IDs, request URLs or content. The admin dashboard graphs the latest
+24 hours; sampling does not add per-request log events.
+
 The custom HTTPX transport currently creates direct connections; environment
 HTTP proxy routing is not provided by this transport. A hosting setup requiring
 an upstream proxy needs an explicitly budgeted proxy transport adapter.

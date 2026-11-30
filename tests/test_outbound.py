@@ -44,6 +44,25 @@ def test_retry_after_formats_and_invalid_values():
     assert 0 <= retry_delay(date, now=2000) <= .25
 
 
+def test_snapshot_stores_anonymous_minute_samples_and_queue_peaks(budget):
+    before = budget.snapshot()
+    assert before['history']['samples']
+    queued_at = time.time()
+    assert budget._enqueue('test-token', 'hashed-tenant', queued_at + 30)
+
+    queued = budget.snapshot()
+    point = queued['history']['samples'][-1]
+    assert queued['queued'] == 1
+    assert point['queued_peak'] == 1
+    assert point['active_peak'] == 0
+    assert not ({'tenant', 'token', 'identity', 'owner'} & point.keys())
+
+    budget._remove('test-token')
+    after = budget.snapshot()
+    assert after['queued'] == 0
+    assert after['history']['samples'][-1]['queued_peak'] == 1
+
+
 @pytest.mark.parametrize('method,url,headers', [
     ('POST', READ, {}), ('DELETE', READ, {}),
     ('GET', READ + '&cmd=delete', {}), ('GET', READ + '&cmd=logout', {}),

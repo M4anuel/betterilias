@@ -44,7 +44,10 @@ def test_browser_signin_cookie_scope_and_log_privacy(admin):
     assert response.headers['cache-control'] == 'no-store'
     assert client.get('/api/admin/session').json()['authenticated']
     assert client.get('/api/admin/events').status_code == 200
-    assert client.get('/api/admin/summary').json()['event_catalogue']['admin.login'] == 'audit'
+    summary = client.get('/api/admin/summary').json()
+    assert summary['event_catalogue']['admin.login'] == 'audit'
+    assert summary['outbound']['history']['samples']
+    assert not ({'tenant', 'token', 'identity', 'owner'} & summary['outbound']['history']['samples'][-1].keys())
     assert client.get('/api/dashboard').status_code != 200
     assert not client.get('/api/auth/status').json()['authenticated']
     token = client.cookies.get(admin_sessions.COOKIE)
