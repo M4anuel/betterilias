@@ -18,6 +18,7 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
 
 ## Unisport integration (in progress)
 
+- [x] Apply persisted AutoSignIn opening retry delays of 0.5, 1, 3, 5, 10 and 30 seconds (1.15.10).
 - [x] Retry AutoSignIn quickly during opening grace, run simultaneous rules concurrently,
   and record structured attempt outcomes (1.15.9).
 - [x] Keep the Cancel action for verified UniSport bookings when the public catalogue lists the session as drop-in (1.15.8).

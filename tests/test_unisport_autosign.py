@@ -220,10 +220,54 @@ async def test_due_rules_retry_fast_and_run_concurrently(monkeypatch):
         max_active = max(max_active, active)
         await asyncio.sleep(0.01)
         active -= 1
+        assert autosign._schedule_open_retry(rule_id, 0) == autosign.OPEN_RETRY_DELAYS[0]
         return 'scheduled'
 
     monkeypatch.setattr(autosign, 'execute_rule', unavailable)
     wait = await autosign.run_due_rules()
 
-    assert wait == autosign.OPEN_RETRY_INTERVAL
+    assert 0.2 <= wait <= autosign.OPEN_RETRY_DELAYS[0]
     assert max_active == len(rules)
+
+
+def test_open_retry_delay_sequence_is_persisted():
+    _, owner, scope, aff = _seed_account('g' * 43, 'sub-7', 'student@unibe.ch')
+    rule = autosign.upsert_rule(
+        owner, scope, aff, offer_id=51, begin=BEGIN, mode='once',
+        opens='2020-01-01T10:00:00+00:00', title='Tennis',
+    )
+
+    delays = []
+    for retry_count in range(len(autosign.OPEN_RETRY_DELAYS)):
+        delay = autosign._schedule_open_retry(rule['id'], retry_count)
+        delays.append(delay)
+
+    assert tuple(delays) == (0.5, 1.0, 3.0, 5.0, 10.0, 30.0)
+    assert autosign._schedule_open_retry(rule['id'], len(delays)) is None
+    with auth.database() as db:
+        retry_count, next_attempt_at = db.execute(
+            'SELECT retry_count, next_attempt_at FROM sport_autosign_rules WHERE id=?',
+            (rule['id'],),
+        ).fetchone()
+    assert retry_count == len(delays)
+    assert next_attempt_at is not None
+
+
+def test_existing_autosign_table_migrates_retry_columns():
+    with auth.database() as db:
+        db.execute(
+            '''CREATE TABLE sport_autosign_rules (
+                id TEXT PRIMARY KEY, owner TEXT NOT NULL, scope TEXT NOT NULL,
+                affiliation TEXT NOT NULL, offer_id INTEGER NOT NULL, begin TEXT NOT NULL,
+                mode TEXT NOT NULL, opens_at REAL, locale TEXT NOT NULL DEFAULT 'en',
+                title TEXT NOT NULL DEFAULT '', status TEXT NOT NULL,
+                last_error TEXT NOT NULL DEFAULT '', last_run_at REAL,
+                last_intent TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                UNIQUE(owner, scope, affiliation, offer_id, begin, mode)
+            )'''
+        )
+        autosign._tables(db)
+        columns = {row[1] for row in db.execute('PRAGMA table_info(sport_autosign_rules)')}
+
+    assert {'retry_count', 'next_attempt_at'} <= columns
