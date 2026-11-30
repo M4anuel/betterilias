@@ -79,6 +79,13 @@ def test_affiliation_explicit_save_registrations_disconnect(workflow_page, width
     select.wait_for()
     page.get_by_role('button', name=tr['unisport.save_affiliation'],exact=True).wait_for(state='visible')
     page.wait_for_function('document.querySelector("select").options.length===3')
+    if width == 1280:
+        row = [page.get_by_text(tr['unisport.only_connected'], exact=True), help_toggle, select,
+               page.get_by_role('button', name=tr['unisport.save_affiliation'], exact=True),
+               page.get_by_role('button', name=tr['unisport.disconnect'], exact=True)]
+        boxes = [item.bounding_box() for item in row]
+        centers = [box['y'] + box['height'] / 2 for box in boxes]
+        assert max(centers) - min(centers) <= 4
     select.select_option('student@example.edu')
     assert writes == []
     page.set_viewport_size({'width':1280 if width<768 else 390,'height':844})
@@ -155,6 +162,10 @@ def test_app_navigation_and_history_without_ilias_login(workflow_page, width):
     assert connect.count() == 0
     sign_in = page.get_by_role('link', name=tr['unisport.sign_in_only'], exact=True)
     assert sign_in.get_attribute('href') == '?view=unisport&legacy-unisport-login=1'
+    if width == 1280:
+        title = page.get_by_role('heading', name=tr['unisport.title'], exact=True).bounding_box()
+        link = sign_in.bounding_box()
+        assert abs((title['y'] + title['height'] / 2) - (link['y'] + link['height'] / 2)) <= 4
     sign_in.focus()
     page.keyboard.press('Enter')
     connect.wait_for()
