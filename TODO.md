@@ -18,6 +18,7 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
 
 ## Unisport integration (in progress)
 
+- [x] Configure the per-worker AutoSignIn concurrency limit through typed settings and `.env` (1.16.0).
 - [x] Apply persisted AutoSignIn opening retry delays of 0.5, 1, 3, 5, 10 and 30 seconds (1.15.10).
 - [x] Retry AutoSignIn quickly during opening grace, run simultaneous rules concurrently,
   and record structured attempt outcomes (1.15.9).

@@ -6,7 +6,7 @@ import time
 from fastapi.testclient import TestClient
 import pytest
 
-from backend.config import settings
+from backend.config import Settings, settings
 from backend.main import app
 from backend.services import unisport_auth as auth
 from backend.services import unisport_autosign as autosign
@@ -81,6 +81,14 @@ def test_autosign_http_crud_and_tenant_isolation():
 
     assert client.delete('/api/unisport/autosign', headers=h1, params={'offer_id': 42, 'begin': BEGIN, 'mode': 'once'}).json()['deleted'] == 1
     assert client.get('/api/unisport/autosign', headers=h1).json()['items'] == []
+
+
+def test_autosign_concurrency_setting_reads_environment(monkeypatch):
+    monkeypatch.setenv('UNISPORT_AUTOSIGN_MAX_CONCURRENT_RULES', '3')
+
+    configured = Settings(_env_file=None)
+
+    assert configured.unisport_autosign_max_concurrent_rules == 3
 
 
 @pytest.mark.anyio
@@ -202,6 +210,7 @@ async def test_execute_series_rule_rearms_for_next_week(monkeypatch):
 
 @pytest.mark.anyio
 async def test_due_rules_retry_fast_and_run_concurrently(monkeypatch):
+    monkeypatch.setattr(settings, 'unisport_autosign_max_concurrent_rules', 2)
     _, owner, scope, aff = _seed_account('f' * 43, 'sub-6', 'student@unibe.ch')
     opens = datetime.fromtimestamp(time.time() - 1, timezone.utc).isoformat()
     rules = [
@@ -227,7 +236,7 @@ async def test_due_rules_retry_fast_and_run_concurrently(monkeypatch):
     wait = await autosign.run_due_rules()
 
     assert 0.2 <= wait <= autosign.OPEN_RETRY_DELAYS[0]
-    assert max_active == len(rules)
+    assert max_active == 2
 
 
 def test_open_retry_delay_sequence_is_persisted():

@@ -12,6 +12,7 @@ import secrets
 import sqlite3
 import time
 
+from backend.config import settings
 from backend.coordination import SharedLock
 from backend.outbound_budget import OutboundUnavailable
 from backend.services import unisport_auth as auth
@@ -21,7 +22,6 @@ from backend.services.unisport_client import UnisportReadError
 POLL_INTERVAL = 15.0
 OPEN_RETRY_DELAYS = (0.5, 1.0, 3.0, 5.0, 10.0, 30.0)
 OPEN_GRACE_SECONDS = 60.0
-MAX_CONCURRENT_RULES = 8
 logger = logging.getLogger(__name__)
 
 
@@ -418,7 +418,7 @@ async def run_due_rules() -> float:
             "OR opens_at + ? <= ?)",
             (now + 1.0, now, OPEN_GRACE_SECONDS, now),
         ).fetchall()
-    semaphore = asyncio.Semaphore(MAX_CONCURRENT_RULES)
+    semaphore = asyncio.Semaphore(settings.unisport_autosign_max_concurrent_rules)
 
     async def run_one(rule_id: str) -> None:
         async with semaphore:
