@@ -157,6 +157,12 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
   synthetic tests and anonymous/invalid-token probes do not prove acceptance.
 - [ ] Add explicitly armed, one-occurrence client-timed registration. Autologin/session renewal,
   recurring subscriptions and browser-closed scheduling remain later features.
+- [ ] Add an option to revoke the SWITCH edu-ID offline (`refresh_token`) token,
+  and ensure that logout revokes the offline token (both locally and via SWITCH's
+  OIDC revocation endpoint where supported).
+- [ ] Add a user tutorial/guide explaining how to revoke all signed-in sessions and
+  authorized app/offline tokens directly in SWITCH edu-ID in case of server
+  compromise (on BetterIlias, ILIAS/SWITCH servers, or other third-party projects).
 
 ## Deployment and onboarding
 
