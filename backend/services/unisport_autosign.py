@@ -7,6 +7,7 @@ only submits offers that pass booking.quick_registration (free, no forms).
 import asyncio
 from contextlib import suppress
 from datetime import datetime, timezone
+import logging
 import secrets
 import sqlite3
 import time
@@ -19,6 +20,9 @@ from backend.services.unisport_client import UnisportReadError
 
 POLL_INTERVAL = 15.0
 OPEN_GRACE_SECONDS = 30.0
+OPEN_RETRY_INTERVAL = 1.5
+MAX_CONCURRENT_RULES = 8
+logger = logging.getLogger(__name__)
 
 
 class AutosignError(Exception):
@@ -204,7 +208,7 @@ def _update_rule_status(
             )
 
 
-async def execute_rule(rule_id: str) -> str | None:
+async def _execute_rule(rule_id: str) -> str | None:
     """Execute one scheduled rule under SharedLock; returns final status or None."""
     async with SharedLock('unisport-autosign:' + rule_id).async_():
         with auth.database() as db:
@@ -251,6 +255,16 @@ async def execute_rule(rule_id: str) -> str | None:
             prepared = await booking.prepare(owner, state, data, offer_id, target_begin, 'apply', locale)
         except booking.BookingError as exc:
             if exc.code == 'booking_unavailable' and opens_at is not None and time.time() < opens_at + OPEN_GRACE_SECONDS:
+                logger.info(
+                    'UniSport AutoSignIn will retry during the opening grace period',
+                    extra={
+                        'autosign_event': 'opening_retry_scheduled',
+                        'autosign_rule_id': rule_id,
+                        'autosign_offer_id': offer_id,
+                        'autosign_error': exc.code,
+                        'autosign_retry_interval_seconds': OPEN_RETRY_INTERVAL,
+                    },
+                )
                 return 'scheduled'
             _update_rule_status(rule_id, status='failed', last_error=exc.code)
             return 'failed'
@@ -307,6 +321,52 @@ async def execute_rule(rule_id: str) -> str | None:
         return 'failed'
 
 
+async def execute_rule(rule_id: str) -> str | None:
+    """Run one rule and emit a concise, structured attempt record."""
+    with auth.database() as db:
+        _tables(db)
+        row = db.execute(
+            'SELECT offer_id, mode FROM sport_autosign_rules WHERE id=?', (rule_id,),
+        ).fetchone()
+    if not row:
+        return None
+
+    offer_id, mode = row
+    started = time.monotonic()
+    try:
+        result = await _execute_rule(rule_id)
+    except Exception:
+        logger.exception(
+            'UniSport AutoSignIn attempt raised an unexpected error',
+            extra={
+                'autosign_event': 'attempt_error',
+                'autosign_rule_id': rule_id,
+                'autosign_offer_id': offer_id,
+                'autosign_mode': mode,
+                'autosign_duration_ms': round((time.monotonic() - started) * 1000),
+            },
+        )
+        raise
+
+    with auth.database() as db:
+        row = db.execute(
+            'SELECT last_error FROM sport_autosign_rules WHERE id=?', (rule_id,),
+        ).fetchone()
+    logger.info(
+        'UniSport AutoSignIn attempt finished',
+        extra={
+            'autosign_event': 'attempt_finished',
+            'autosign_rule_id': rule_id,
+            'autosign_offer_id': offer_id,
+            'autosign_mode': mode,
+            'autosign_result': result or 'missing',
+            'autosign_error': row[0] if row else '',
+            'autosign_duration_ms': round((time.monotonic() - started) * 1000),
+        },
+    )
+    return result
+
+
 async def run_due_rules() -> float:
     """Run any due scheduled rules and return seconds until the next scheduled rule."""
     now = time.time()
@@ -320,8 +380,35 @@ async def run_due_rules() -> float:
             "SELECT MIN(opens_at) FROM sport_autosign_rules WHERE status='scheduled' AND opens_at IS NOT NULL AND opens_at > ?",
             (now + 1.0,),
         ).fetchone()
-    for (rule_id,) in due:
-        await execute_rule(rule_id)
+    semaphore = asyncio.Semaphore(MAX_CONCURRENT_RULES)
+
+    async def run_one(rule_id: str) -> None:
+        async with semaphore:
+            try:
+                await execute_rule(rule_id)
+            except Exception:
+                # A failure in one rule must not delay other rules due now.
+                logger.exception(
+                    'UniSport AutoSignIn rule execution failed',
+                    extra={'autosign_event': 'rule_execution_error', 'autosign_rule_id': rule_id},
+                )
+
+    await asyncio.gather(*(run_one(rule_id) for (rule_id,) in due))
+
+    # Recheck soon while an offer is inside its opening grace window. A full
+    # poll interval here can consume half of the time users have to register.
+    now = time.time()
+    due_ids = [rule_id for (rule_id,) in due]
+    if due_ids:
+        placeholders = ','.join('?' for _ in due_ids)
+        with auth.database() as db:
+            retries = db.execute(
+                f"SELECT COUNT(*) FROM sport_autosign_rules WHERE id IN ({placeholders}) "
+                "AND status='scheduled' AND opens_at IS NOT NULL AND opens_at + ? > ?",
+                (*due_ids, OPEN_GRACE_SECONDS, now),
+            ).fetchone()[0]
+        if retries:
+            return OPEN_RETRY_INTERVAL
     if nxt and nxt[0] is not None:
         return max(0.5, min(POLL_INTERVAL, float(nxt[0]) - time.time()))
     return POLL_INTERVAL

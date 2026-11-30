@@ -1,4 +1,6 @@
+import asyncio
 import json
+from datetime import datetime, timezone
 import time
 
 from fastapi.testclient import TestClient
@@ -196,3 +198,32 @@ async def test_execute_series_rule_rearms_for_next_week(monkeypatch):
     assert await autosign.execute_rule(rule['id']) == 'scheduled'
     saved = autosign.list_rules(owner, scope, aff)[0]
     assert saved['status'] == 'scheduled' and saved['opens_at'] is None
+
+
+@pytest.mark.anyio
+async def test_due_rules_retry_fast_and_run_concurrently(monkeypatch):
+    _, owner, scope, aff = _seed_account('f' * 43, 'sub-6', 'student@unibe.ch')
+    opens = datetime.fromtimestamp(time.time() - 1, timezone.utc).isoformat()
+    rules = [
+        autosign.upsert_rule(
+            owner, scope, aff, offer_id=42 + index, begin=BEGIN,
+            mode='once', opens=opens, title='Tennis',
+        )
+        for index in range(3)
+    ]
+    active = 0
+    max_active = 0
+
+    async def unavailable(rule_id):
+        nonlocal active, max_active
+        active += 1
+        max_active = max(max_active, active)
+        await asyncio.sleep(0.01)
+        active -= 1
+        return 'scheduled'
+
+    monkeypatch.setattr(autosign, 'execute_rule', unavailable)
+    wait = await autosign.run_due_rules()
+
+    assert wait == autosign.OPEN_RETRY_INTERVAL
+    assert max_active == len(rules)

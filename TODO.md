@@ -18,6 +18,8 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
 
 ## Unisport integration (in progress)
 
+- [x] Retry AutoSignIn quickly during opening grace, run simultaneous rules concurrently,
+  and record structured attempt outcomes (1.15.9).
 - [x] Keep the Cancel action for verified UniSport bookings when the public catalogue lists the session as drop-in (1.15.8).
 - [x] Keep active daily availability requests running across clock updates when the offer list stays the same (1.15.8).
 - [x] Compact the UniSport affiliation selector and place ILIAS help below the account controls (1.15.6).
