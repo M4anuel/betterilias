@@ -17,6 +17,11 @@ export interface ActivitySummary {
   active: number; last_24_hours: number; as_of: number;
   recent: ActivityBucket[]; hourly: ActivityBucket[];
 }
+export interface OutboundSample {
+  minute: number; requests: number; rejected: number; queue_wait_seconds: number;
+  throttles: number; queued_peak: number; active_peak: number;
+}
+export interface OutboundHistory { as_of: number; samples: OutboundSample[] }
 export interface AdminSummary {
   activity?: ActivitySummary;
   accounts?: { active: number; last_24_hours: number; retained: number; retention_days: number; as_of: number };
@@ -28,7 +33,10 @@ export interface AdminSummary {
     app_version?: string; build?: string;
     retained_request_metrics: { count: number; mean_ms: number | null; max_ms: number | null; server_errors: number | null };
   };
-  outbound: { requests: number; rejected: number; queue_wait_seconds: number; throttles: number; cooldown_until: number; queued: number };
+  outbound: {
+    requests: number; rejected: number; queue_wait_seconds: number; throttles: number;
+    cooldown_until: number; queued: number; history?: OutboundHistory;
+  };
 }
 export interface AccountPage {
   accounts: { id: string; name: string; last_seen: number }[];

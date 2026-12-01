@@ -19,6 +19,11 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
 ## Unisport integration (in progress)
 
 - [x] Store UniSport preferences in account-scoped server state and load them on catalogue entry (1.18.1).
+- [x] Add privacy-preserving outbound traffic trend charts to the admin dashboard (1.17.0).
+- [x] Configure the per-worker AutoSignIn concurrency limit through typed settings and `.env` (1.16.0).
+- [x] Apply persisted AutoSignIn opening retry delays of 0.5, 1, 3, 5, 10 and 30 seconds (1.15.10).
+- [x] Retry AutoSignIn quickly during opening grace, run simultaneous rules concurrently,
+  and record structured attempt outcomes (1.15.9).
 - [x] Keep the Cancel action for verified UniSport bookings when the public catalogue lists the session as drop-in (1.15.8).
 - [x] Keep active daily availability requests running across clock updates when the offer list stays the same (1.15.8).
 - [x] Compact the UniSport affiliation selector and place ILIAS help below the account controls (1.15.6).

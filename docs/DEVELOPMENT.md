@@ -157,6 +157,11 @@ the repository root. Start with [.env.example](../.env.example). The settings
 also include session/profile directories, HTTP timeout and user-agent defaults;
 consult the settings class for the complete current list.
 
+`UNISPORT_AUTOSIGN_MAX_CONCURRENT_RULES` limits automatic-registration rules
+executing at once in each backend worker. Outbound HTTP requests still use the
+shared `OUTBOUND_MAX_CONCURRENCY` budget across services and workers, with a
+separate per-session limit.
+
 `run.py` uses the configured API host/port with reload enabled. The Vite dev
 proxy currently targets `http://127.0.0.1:8000` in
 [vite.config.ts](../frontend/vite.config.ts). Changing backend host/port also

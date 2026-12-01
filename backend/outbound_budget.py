@@ -21,6 +21,7 @@ from backend.coordination import SharedLock
 from backend.i18n import t
 
 logger = logging.getLogger('ilias.outbound')
+SAMPLE_RETENTION_SECONDS = 7 * 86400
 
 class OutboundUnavailable(Exception):
     def __init__(self, retry_after=1, *, write_uncertain=False):
@@ -151,6 +152,10 @@ class OutboundBudget:
                        '(slot INTEGER PRIMARY KEY, token TEXT, tenant TEXT)')
             db.execute('CREATE TABLE IF NOT EXISTS outbound_tenants '
                        '(tenant TEXT PRIMARY KEY, served INTEGER, seen REAL)')
+            db.execute('CREATE TABLE IF NOT EXISTS outbound_samples '
+                       '(minute INTEGER PRIMARY KEY, requests INTEGER NOT NULL, rejected INTEGER NOT NULL, '
+                       'queue_wait_seconds REAL NOT NULL, throttles INTEGER NOT NULL, '
+                       'queued_peak INTEGER NOT NULL, active_peak INTEGER NOT NULL)')
             yield db
             db.commit()
         except BaseException:
@@ -285,9 +290,51 @@ class OutboundBudget:
                            (time.time() + seconds,))
         await asyncio.to_thread(update)
 
-    def snapshot(self):
-        """Local operator/load-test use only. No public endpoint or identities."""
+    @staticmethod
+    def _record_sample(db, now):
+        """Persist one anonymous per-minute aggregate sample."""
+        minute = int(now // 60) * 60
+        requests, rejected, wait_seconds, throttles = db.execute(
+            'SELECT grants,rejected,wait_seconds,throttles FROM outbound_state WHERE id=1'
+        ).fetchone()
+        queued = db.execute('SELECT COUNT(*) FROM outbound_queue WHERE expires>?', (now,)).fetchone()[0]
+        active = db.execute('SELECT COUNT(*) FROM outbound_slots').fetchone()[0]
+        db.execute(
+            'INSERT INTO outbound_samples VALUES (?,?,?,?,?,?,?) '
+            'ON CONFLICT(minute) DO UPDATE SET requests=excluded.requests, rejected=excluded.rejected, '
+            'queue_wait_seconds=excluded.queue_wait_seconds, throttles=excluded.throttles, '
+            'queued_peak=MAX(outbound_samples.queued_peak,excluded.queued_peak), '
+            'active_peak=MAX(outbound_samples.active_peak,excluded.active_peak)',
+            (minute, requests, rejected, wait_seconds, throttles, queued, active),
+        )
+        db.execute('DELETE FROM outbound_samples WHERE minute<?', (minute - SAMPLE_RETENTION_SECONDS,))
+
+    def sample(self):
+        """Record one anonymous aggregate sample for the admin trend charts."""
+        now = time.time()
         with self._database() as db:
+            self._record_sample(db, now)
+
+    def snapshot(self):
+        """Return local aggregate counters and recent samples, without identities."""
+        now = time.time()
+        with self._database() as db:
+            self._record_sample(db, now)
             row = db.execute('SELECT grants,rejected,wait_seconds,throttles,cooldown FROM outbound_state WHERE id=1').fetchone()
-            queued = db.execute('SELECT COUNT(*) FROM outbound_queue WHERE expires>?', (time.time(),)).fetchone()[0]
-        return dict(zip(('requests', 'rejected', 'queue_wait_seconds', 'throttles', 'cooldown_until'), row), queued=queued)
+            queued = db.execute('SELECT COUNT(*) FROM outbound_queue WHERE expires>?', (now,)).fetchone()[0]
+            samples = db.execute(
+                'SELECT minute,requests,rejected,queue_wait_seconds,throttles,queued_peak,active_peak '
+                'FROM outbound_samples WHERE minute>=? ORDER BY minute',
+                (int((now - 86400) // 60) * 60 - 60,),
+            ).fetchall()
+        return dict(
+            zip(('requests', 'rejected', 'queue_wait_seconds', 'throttles', 'cooldown_until'), row),
+            queued=queued,
+            history={
+                'as_of': now,
+                'samples': [dict(zip(
+                    ('minute', 'requests', 'rejected', 'queue_wait_seconds', 'throttles', 'queued_peak', 'active_peak'),
+                    sample,
+                )) for sample in samples],
+            },
+        )

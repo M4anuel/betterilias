@@ -13,6 +13,7 @@ import { ConfirmModal } from '../components/ConfirmModal';
 import { ReportsPanel } from './Reports';
 import { Activity as ActivityPanel } from './Activity';
 import { AccountUsage } from './AccountUsage';
+import { OutboundCharts } from './OutboundCharts';
 
 const categories = ['security', 'compatibility', 'operational', 'audit', 'request'];
 function label(key: string) { return t(key as TranslationKey); }
@@ -211,6 +212,7 @@ function Overview({ onExpired, expires }: { onExpired: () => void; expires: numb
       </section>
       <section className="admin-panel" aria-labelledby="admin-outbound"><h2 id="admin-outbound">{t('admin.outbound')}</h2><dl className="admin-facts"><Fact name={t('admin.admitted')} value={number(summary?.outbound.requests)} /><Fact name={t('admin.waiting')} value={number(summary?.outbound.queued)} /><Fact name={t('admin.refused')} value={number(summary?.outbound.rejected)} /><Fact name={t('admin.throttles')} value={number(summary?.outbound.throttles)} /><Fact name={t('admin.mean_latency')} value={t('admin.ms', { value: number(diagnostic?.retained_request_metrics.mean_ms) })} /><Fact name={t('admin.cooldown')} value={summary && summary.outbound.cooldown_until > Date.now() / 1000 ? date(summary.outbound.cooldown_until) : t('admin.none')} /></dl><p className="admin-small">{t('admin.outbound_hint')}</p></section>
     </div>
+    <OutboundCharts history={summary?.outbound.history} />
     <section className="admin-panel admin-events" aria-labelledby="admin-events-title">
       <div className="admin-section-heading"><div><h2 id="admin-events-title">{t('admin.events')}</h2><p className="admin-small">{t('admin.events_hint')}</p></div><label className="admin-auto"><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} />{t('admin.auto')}</label></div>
       <div className="admin-filters"><div><label htmlFor="admin-category">{t('admin.category')}</label><select id="admin-category" value={category} onChange={e => { setCategory(e.target.value); setCode(''); }}><option value="">{t('admin.all_categories')}</option>{categories.map(item => <option key={item} value={item}>{label(`admin.category.${item}`)}</option>)}</select></div><div><label htmlFor="admin-code">{t('admin.event_code')}</label><select id="admin-code" value={code} onChange={e => setCode(e.target.value)}><option value="">{t('admin.all_codes')}</option>{codes.map(item => <option key={item} value={item}>{item}</option>)}</select></div></div>
