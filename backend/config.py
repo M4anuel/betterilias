@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     coordination_dir: str = '.coordination'
     # Experimental companion-based SWITCH login; independent of ILIAS sessions.
     unisport_enabled: bool = False
+    # Per-worker limit for simultaneously executing automatic-registration rules.
+    unisport_autosign_max_concurrent_rules: int = Field(default=8, ge=1, le=64)
     feature_requests_dir: str = '.feature_requests'
     feature_images_max_bytes: int = Field(default=10_000_000_000, ge=1)
     # Private diagnostics; never serve this directory as static content.
@@ -82,6 +84,7 @@ class Settings(BaseSettings):
     # Storage files and paths
     session_cookie_file: str = "session_cookies.json"
     sessions_dir: str = ".sessions"
+    users_dir: str = ".users"
     browser_profile_dir: str = ".browser_profile"
     logs_dir: str = "logs"
 
@@ -128,6 +131,13 @@ class Settings(BaseSettings):
     @property
     def sessions_path(self) -> Path:
         p = Path(self.sessions_dir)
+        if not p.is_absolute():
+            return BASE_DIR / p
+        return p
+
+    @property
+    def users_path(self) -> Path:
+        p = Path(self.users_dir)
         if not p.is_absolute():
             return BASE_DIR / p
         return p

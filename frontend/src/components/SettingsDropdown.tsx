@@ -16,6 +16,7 @@ import {
   Gauge,
   Sparkles,
   Scale,
+  Cloud,
 } from 'lucide-react';
 import { SettingsGear } from './SettingsGear';
 import { ToggleSwitch } from './ToggleSwitch';
@@ -24,6 +25,7 @@ import { useMediaQuery } from '../lib/useMediaQuery';
 import { cache } from '../lib/cache';
 import { theme, ThemeMode, ACCENT_PRESETS } from '../lib/theme';
 import { MobileSessionShare } from './MobileSessionShare';
+import { customizationSync, useCustomizationSync } from '../lib/customizationSync';
 
 interface SettingsDropdownProps {
   anchorRef: React.RefObject<HTMLButtonElement | null>;
@@ -63,6 +65,7 @@ export const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
   const [showSaverInfo, setShowSaverInfo] = useState<boolean>(false);
   const saverInfoId = useId();
   const [customTtlInput, setCustomTtlInput] = useState<string>(() => String(cache.getIliasSaverTtl()));
+  const syncState = useCustomizationSync();
   const dropdownRef = useRef<HTMLDialogElement>(null);
   const compact = useMediaQuery('(max-width: 767px)');
   useLayoutEffect(() => {
@@ -350,6 +353,34 @@ export const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
             />
           </div>
         </div>
+
+        {/* 2.5 Cross-Device Customization Sync */}
+        {isAuthenticated && (
+          <div className="border-t border-slate-100 pt-3 dark:border-slate-800">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 flex items-center gap-1">
+                  <Cloud className="h-3 w-3 text-[#0AACA5]" />
+                  <span>{t("settings.sync_title")}</span>
+                </label>
+                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  {t("settings.sync_subtitle")}
+                </p>
+              </div>
+              <ToggleSwitch
+                checked={syncState.decision === 'enabled'}
+                onChange={() => {
+                  if (syncState.decision === 'enabled') {
+                    void customizationSync.disableSync();
+                  } else {
+                    void customizationSync.enableSync();
+                  }
+                }}
+                label={t("settings.sync_title")}
+              />
+            </div>
+          </div>
+        )}
 
         {/* 3. ILIAS Saver (Data & Server Load Protection) */}
         <div className="border-t border-slate-100 pt-3 dark:border-slate-800">

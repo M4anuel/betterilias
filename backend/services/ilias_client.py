@@ -248,11 +248,27 @@ class IliasClient(ForumPageMixin, ForumMixin, AuthoringMixin, ManagementMixin):
             )
 
         is_valid, user_or_msg = await self.session_manager.verify_session()
+        user_key = None
+        if is_valid:
+            meta = self.session_manager.load_metadata()
+            user_key = meta.get("user_key")
+            if not user_key:
+                identity = await self.session_manager.resolve_user_identity()
+                user_key = identity.get("user_key")
+                updates: Dict[str, Any] = {}
+                if user_key:
+                    updates["user_key"] = user_key
+                if identity.get("display_name"):
+                    user_or_msg = identity["display_name"]
+                    updates["user_name"] = user_or_msg
+                if updates:
+                    self.session_manager.save_metadata(updates)
         return AuthStatus(
             authenticated=is_valid,
             client_id=settings.ilias_client_id,
             cookies_present=True,
             user_name=user_or_msg if is_valid else None,
+            user_key=user_key if is_valid else None,
             message=user_or_msg,
         )
 

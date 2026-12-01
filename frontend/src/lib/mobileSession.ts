@@ -51,4 +51,10 @@ export async function importSessionFromUrl() {
   localStorage.removeItem('betterilias_logout_paused');
   if (cache.getSessionId() !== data.session_id) cache.clearSessionContent();
   cache.setSessionId(data.session_id);
+  if (typeof data.unisport_session === 'string' && /^[A-Za-z0-9_-]{43}$/.test(data.unisport_session)) {
+    try {
+      localStorage.setItem('betterilias_unisport_session', data.unisport_session);
+      window.dispatchEvent(new Event('unisport-connection-changed'));
+    } catch { /* Storage is optional. */ }
+  }
 }

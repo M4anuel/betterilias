@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import time
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 import pytest
@@ -20,9 +21,17 @@ def offer(identifier=1):
 
 
 def mock(page, items=None):
-    calls=[];control={'fail':False,'deferred':None,'delay_saved':False}
+    calls=[];control={'fail':False,'deferred':None,'delay_saved':False,
+        'preferences':{'sports':[],'offers':[],'reminders':[],'autoSignIn':[]},'preferences_updated_at':None}
     def handle(route):
         request=route.request;path=urlsplit(request.url).path;calls.append(path)
+        if path == '/api/user/unisport-preferences':
+            if request.method == 'PUT':
+                control['preferences'] = request.post_data_json
+                control['preferences_updated_at'] = '2026-12-01T00:00:00Z'
+            route.fulfill(content_type='application/json',body=json.dumps({
+                **control['preferences'], 'updated_at': control['preferences_updated_at'],
+            }));return
         assert request.method=='GET' and 'x-session-id' not in request.headers and 'cookie' not in request.headers
         if control['fail']:
             route.fulfill(status=502,content_type='application/json',body=json.dumps({'detail':'Synthetic refresh unavailable'}));return
@@ -49,17 +58,56 @@ def mock(page, items=None):
             if control['delay_saved']:control['deferred']=route;return
             data={'items':[{'id':1,'title':'OLD PERSONAL TITLE'}]}
         route.fulfill(content_type='application/json',body=json.dumps(data))
+    page.route('**/api/user/unisport-preferences',handle)
     page.route('**/api/unisport/**',handle)
     return calls,control
 
 
-def mount(page,scope='a'*64):
+def mount(page,scope='a'*64,view='explore'):
+    page.evaluate('(view) => { window.catalogueView = view; }', view)
     page.evaluate('''async scope=>{
       const {UnisportCatalogue}=await import('/src/components/UnisportCatalogue.tsx');
       window.catalogueComponent=UnisportCatalogue;
-      window.catalogueProps={credential:'x'.repeat(43),scope,affiliation:scope?'student':null};
+      window.catalogueProps={credential:'x'.repeat(43),scope,affiliation:scope?'student':null,view:window.catalogueView};
       mountAudit(UnisportCatalogue,catalogueProps);
     }''',scope)
+
+
+def test_server_favourites_override_stale_account_scoped_copy(workflow_page):
+    page = workflow_page
+    tr = language(page, 'en', 'light')
+    _, control = mock(page, [offer(1)])
+    control['preferences_updated_at'] = '2026-12-01T00:00:00Z'
+    page.evaluate('''() => {
+      const scope='a'.repeat(64);
+      localStorage.setItem('betterilias_unisport_preferences:'+JSON.stringify([scope,'student']),
+        JSON.stringify({sports:[{name:'Ball sports',offerIds:[1]}],offers:[],reminders:[],autoSignIn:[]}));
+      window.catalogueView='overview';
+    }''')
+    mount(page, view='overview')
+    section = page.get_by_role('heading', name=tr['unisport.favourite_sports']).locator('..')
+    section.get_by_text(tr['unisport.no_favourites'], exact=True).wait_for()
+    assert section.get_by_role('button', name='Ball sports', exact=True).count() == 0
+
+
+def test_legacy_local_favourites_are_migrated_to_server(workflow_page):
+    page = workflow_page
+    tr = language(page, 'en', 'light')
+    _, control = mock(page, [offer(1)])
+    page.evaluate('''() => {
+      const scope='a'.repeat(64);
+      localStorage.setItem('betterilias_unisport_preferences:'+JSON.stringify([scope,'student']),
+        JSON.stringify({sports:[{name:'Ball sports',offerIds:[1]}],offers:[1],reminders:[],autoSignIn:[]}));
+      window.catalogueView='overview';
+    }''')
+    with page.expect_response(lambda response: response.url.endswith('/api/user/unisport-preferences')
+                              and response.request.method == 'PUT') as migrated:
+        mount(page, view='overview')
+    assert migrated.value.ok
+    assert control['preferences']['sports'][0]['name'] == 'Ball sports'
+    assert control['preferences']['offers'] == [1]
+    page.get_by_role('heading', name=tr['unisport.favourite_sports']).locator('..').get_by_role(
+        'button', name='Ball sports', exact=True).wait_for()
 
 
 def shot(page,name):
@@ -76,7 +124,7 @@ def test_cached_catalogue_filter_details_focus_and_bookmarks(workflow_page,width
     yoga = page.get_by_role('button', name='Yoga', exact=True)
     ball = page.get_by_role('button', name='Ball sports', exact=True)
     ball.wait_for()
-    assert calls == ['/api/unisport/catalogue']
+    assert [path for path in calls if path.startswith('/api/unisport/')] == ['/api/unisport/catalogue']
     query = page.get_by_label(tr['unisport.search_sports'], exact=True)
     query.fill('Yoga 2')
     yoga.wait_for()
@@ -116,7 +164,11 @@ def test_cached_catalogue_filter_details_focus_and_bookmarks(workflow_page,width
     assert yoga.evaluate('(element)=>document.activeElement===element')
     assert query.input_value()=='Yoga 2'
     query.fill('')
-    page.get_by_role('button',name=tr['unisport.favourite_named'].format(name='Yoga'),exact=True).click()
+    with page.expect_response(lambda response: response.url.endswith('/api/user/unisport-preferences')
+                              and response.request.method == 'PUT') as saved_preferences:
+        page.get_by_role('button',name=tr['unisport.favourite_named'].format(name='Yoga'),exact=True).click()
+    assert saved_preferences.value.ok
+    assert control['preferences']['sports'][0]['name'] == 'Yoga'
     assert page.get_by_role('listitem').first.get_by_role('button',name='Yoga',exact=True).is_visible()
     yoga.click()
     page.get_by_role('button',name='Yoga 2',exact=True).click()
@@ -178,7 +230,7 @@ def test_explore_filters_full_catalogue_and_limits_rendered_offers(workflow_page
     assert end.get_attribute('aria-valuetext') == '17:00'
     results.get_by_role('article', name='Early practice', exact=True).wait_for()
     assert results.get_by_role('article').count() == 1
-    assert calls == ['/api/unisport/catalogue']
+    assert [path for path in calls if path.startswith('/api/unisport/')] == ['/api/unisport/catalogue']
     shot(page, f'explore-time-{width}-{code}-{scheme}')
 
 
@@ -219,20 +271,22 @@ def test_indexeddb_survives_remount_and_explicit_refresh_bypasses_it(workflow_pa
     }''')
     mount(page,scope=None)
     page.get_by_role('button',name='Ball sports',exact=True).wait_for()
-    assert calls==['/api/unisport/catalogue']
+    assert [path for path in calls if path.startswith('/api/unisport/')] == ['/api/unisport/catalogue']
     page.get_by_role('button',name=tr['unisport.refresh'],exact=True).click()
     page.wait_for_timeout(150)
-    assert calls==['/api/unisport/catalogue']*2
+    assert [path for path in calls if path.startswith('/api/unisport/')] == ['/api/unisport/catalogue']*2
 
 
 def test_catalogue_does_not_poll_every_30_seconds_and_polls_only_active_daily_offers(workflow_page):
     page = workflow_page
     tr = language(page, 'en', 'light')
+    fixed_now = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+    page.clock.install(time=fixed_now)
     requests = []
     places = ['5 places']
-    now_iso = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - 60))
-    later_iso = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 3600))
-    begin_iso = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 86400))
+    now_iso = (fixed_now - timedelta(seconds=60)).isoformat()
+    later_iso = (fixed_now + timedelta(hours=1)).isoformat()
+    begin_iso = (fixed_now + timedelta(days=1)).isoformat()
     daily_offer = {
         **offer(1),
         'opens': now_iso,
@@ -249,8 +303,8 @@ def test_catalogue_does_not_poll_every_30_seconds_and_polls_only_active_daily_of
         'sport': 'Volleyball',
         'opens': now_iso,
         'closes': later_iso,
-        'begin': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 7 * 86400)),
-        'end': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 7 * 86400)),
+        'begin': (fixed_now + timedelta(days=7)).isoformat(),
+        'end': (fixed_now + timedelta(days=7)).isoformat(),
         'registration_state': 1,
         'free_places': '9 places',
         'status': 'Offen',
@@ -263,27 +317,30 @@ def test_catalogue_does_not_poll_every_30_seconds_and_polls_only_active_daily_of
             data = {
                 'items': [{**daily_offer, 'free_places': places[0]}, non_daily_offer],
                 'sports': ['Ball sports', 'Volleyball'],
-                'fetched_at': time.time(),
+                    'fetched_at': fixed_now.timestamp(),
                 'stale': False,
             }
         elif url.path.endswith('/offers/1'):
-            data = {'offer': {**daily_offer, 'free_places': places[0]}, 'fetched_at': time.time(), 'stale': False}
+            data = {'offer': {**daily_offer, 'free_places': places[0]}, 'fetched_at': fixed_now.timestamp(), 'stale': False}
         else:
             data = {'items': []}
         route.fulfill(content_type='application/json', body=json.dumps(data))
 
-    page.clock.install()
+    page.route('**/api/user/unisport-preferences', lambda route: route.fulfill(
+        content_type='application/json',
+        body=json.dumps({'sports': [], 'offers': [], 'reminders': [], 'autoSignIn': [], 'updated_at': '2026-12-01T00:00:00Z'}),
+    ))
     page.route('**/api/unisport/**', handle)
     mount(page, scope=None)
     page.get_by_text('5 free places', exact=True).wait_for()
     catalogue_calls = [r for r in requests if r[0].endswith('/catalogue')]
-    # Advancing 35s polls only the active daily offer (/offers/1?max_age=30), never /catalogue or non-daily /offers/2.
+    # Advancing 125s polls only the active daily offer (/offers/1?max_age=120), never /catalogue or non-daily /offers/2.
     places[0] = '2 places'
     with page.expect_response(lambda response: '/api/unisport/offers/1?' in response.url):
-        page.clock.run_for(35_000)
+        page.clock.run_for(125_000)
     page.get_by_text('2 free places', exact=True).wait_for()
     assert len([r for r in requests if r[0].endswith('/catalogue')]) == len(catalogue_calls)
-    assert ('/api/unisport/offers/1', 'max_age=30') in requests
+    assert ('/api/unisport/offers/1', 'max_age=120') in requests
     assert all(not r[0].endswith('/offers/2') for r in requests)
     with page.expect_response(lambda response: '/api/unisport/catalogue?refresh=true' in response.url):
         page.get_by_role('button', name=tr['unisport.refresh'], exact=True).click()

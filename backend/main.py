@@ -16,11 +16,12 @@ from backend.services.ilias_client import SessionExpiredError
 from backend.services.submission_listing import SubmissionListingError
 from backend.i18n import LanguageMiddleware, t
 from backend.coordination import CoordinationBusy
-from backend.outbound_budget import OutboundUnavailable
+from backend.outbound_budget import OutboundBudget, OutboundUnavailable
 from backend.outbound_targets import OutboundTargetRejected
 from backend.observability import DiagnosticMiddleware, configure_logging, emit, shutdown
 from backend.api.routes import admin
 from backend.api.routes import diagnostics
+from backend.api.routes import user_state
 from backend.diagnostic_reports import ReportMiddleware, problem
 from backend.diagnostic_metadata import APP_VERSION, register_routes
 from backend import activity
@@ -42,6 +43,16 @@ async def activity_maintenance():
                 emit('runtime.error', component='server', error=exc)
 
 
+async def outbound_maintenance():
+    budget = OutboundBudget()
+    while True:
+        try:
+            await asyncio.to_thread(budget.sample)
+        except (OSError, sqlite3.Error):
+            logger.exception('Outbound trend sampling failed')
+        await asyncio.sleep(60)
+
+
 @asynccontextmanager
 async def lifespan(app):
     configure_logging()
@@ -52,6 +63,7 @@ async def lifespan(app):
         except (OSError, sqlite3.Error) as exc:
             emit('runtime.error', component='server', error=exc)
     maintenance = asyncio.create_task(activity_maintenance())
+    outbound_sampler = asyncio.create_task(outbound_maintenance()) if len(settings.admin_api_key) >= 43 else None
     autosign_task = None
     if settings.unisport_enabled:
         from backend.services.unisport_autosign import autosign_worker
@@ -63,6 +75,10 @@ async def lifespan(app):
             autosign_task.cancel()
             with suppress(asyncio.CancelledError):
                 await autosign_task
+        if outbound_sampler is not None:
+            outbound_sampler.cancel()
+            with suppress(asyncio.CancelledError):
+                await outbound_sampler
         maintenance.cancel()
         with suppress(asyncio.CancelledError):
             await maintenance
@@ -219,6 +235,8 @@ app.include_router(calendar.router, prefix="/api")
 app.include_router(system.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
 app.include_router(diagnostics.router, prefix="/api")
+app.include_router(diagnostics.router, prefix="/api")
+app.include_router(user_state.router, prefix="/api")
 app.include_router(feature_requests.router, prefix="/api")
 app.include_router(feature_requests.admin_router, prefix="/api")
 

@@ -11,6 +11,7 @@ class AuthStatus(BaseModel):
     cookies_present: bool = False
     message: Optional[str] = None
     user_name: Optional[str] = None
+    user_key: Optional[str] = None
     session_id: Optional[str] = None
 
 class ExtensionSyncInput(BaseModel):
@@ -24,6 +25,7 @@ class ExtensionSyncResponse(BaseModel):
     authenticated: bool
     session_id: str
     user_name: Optional[str] = None
+    user_key: Optional[str] = None
     message: str
 
 

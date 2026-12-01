@@ -17,6 +17,7 @@ from backend.schemas import (
 from backend.services.calendar_service import calendar_service
 from backend.services.ilias_client import IliasClient
 from backend.services.semester_utils import get_current_semester
+from backend.services.user_state import user_state_store
 
 router = APIRouter(prefix="/calendar", tags=["Calendar & Timetable"])
 
@@ -25,7 +26,15 @@ def _resolve_tenant_key(request: Request, client: IliasClient) -> str:
     sid = getattr(client.session_manager, "session_id", None)
     if not sid:
         sid = request.headers.get("X-Session-Id") or request.cookies.get("betterilias_session")
-    return calendar_service._sanitize_tenant_key(sid)
+    safe_sid = calendar_service._sanitize_tenant_key(sid)
+    get_user_key = getattr(client.session_manager, "get_user_key", None)
+    user_key = get_user_key() if callable(get_user_key) else None
+    if user_key and user_state_store.get_customizations(user_key).get("sync_decision") == "enabled":
+        user_tenant = calendar_service._sanitize_tenant_key(f"user_{user_key}")
+        if safe_sid != "default" and not calendar_service._tenant_path(user_tenant).exists():
+            calendar_service.migrate_tenant_state(safe_sid, user_tenant)
+        return user_tenant
+    return safe_sid
 
 
 def _resolve_base_url(request: Request) -> str:

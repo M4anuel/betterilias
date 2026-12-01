@@ -1,6 +1,7 @@
 ﻿"""Test the four Unisport views together using the browser fixture and synthetic data."""
 import json
 import os
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -12,6 +13,187 @@ from tests.test_unisport_catalogue_browser import offer
 
 pytestmark = pytest.mark.skipif(os.environ.get('BETTERILIAS_BROWSER_TESTS') != '1', reason='Opt-in Chromium emulation')
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_customization_sync_serializes_and_retries_unisport_preferences(workflow_page):
+    page = workflow_page
+    requests = []
+    held = []
+
+    def save(route):
+        requests.append(route.request.post_data_json)
+        if len(requests) == 1:
+            held.append(route)
+        else:
+            route.fulfill(content_type='application/json', body=json.dumps({'sync_decision': 'enabled'}))
+
+    page.route('**/api/user/customizations', save)
+    page.evaluate('''async () => {
+      localStorage.setItem('betterilias_session_id', 'synthetic-browser-session');
+      localStorage.setItem('betterilias_sync_decision', 'enabled');
+      const { customizationSync } = await import('/src/lib/customizationSync.ts');
+      const { emitCustomizationChanged } = await import('/src/lib/syncEvents.ts');
+      customizationSync.setAuthenticated(true);
+      window.emitFavouriteSync = value => emitCustomizationChanged(
+        'betterilias_unisport_preferences_sync', JSON.stringify({
+          sports: [], offers: [value], reminders: [], autoSignIn: [],
+        })
+      );
+      emitFavouriteSync(1);
+    }''')
+
+    deadline = time.monotonic() + 5
+    while not held and time.monotonic() < deadline:
+        page.wait_for_timeout(20)
+    assert held
+    page.evaluate('emitFavouriteSync(2)')
+    page.wait_for_timeout(250)
+    assert len(requests) == 1, 'a second save must wait for the first request to finish'
+
+    held[0].fulfill(status=503, content_type='application/json', body='{}')
+    deadline = time.monotonic() + 5
+    while len(requests) < 2 and time.monotonic() < deadline:
+        page.wait_for_timeout(25)
+    assert len(requests) == 2, 'a transient failure should be retried'
+    assert requests[0]['settings']['betterilias_unisport_preferences_sync']
+    retry = json.loads(requests[1]['settings']['betterilias_unisport_preferences_sync'])
+    assert retry['offers'] == [2], 'the retry must preserve the newer favourite state'
+
+
+def test_customization_sync_fetches_for_cookie_session_when_auth_probe_is_false(workflow_page):
+    page = workflow_page
+    requests = []
+    expected = json.dumps({'sports': [], 'offers': [17], 'reminders': [], 'autoSignIn': []})
+
+    def read(route):
+        requests.append(route.request.method)
+        route.fulfill(content_type='application/json', body=json.dumps({
+            'sync_decision': 'enabled', 'settings': {
+                'betterilias_unisport_preferences_sync': expected,
+            },
+        }))
+
+    page.route('**/api/user/customizations', read)
+    result = page.evaluate('''async () => {
+      localStorage.setItem('betterilias_session_id', 'cookie-session');
+      const { customizationSync } = await import('/src/lib/customizationSync.ts');
+      customizationSync.setAuthenticated(false);
+      await customizationSync.syncFromServer(true);
+      return localStorage.getItem('betterilias_unisport_preferences_sync');
+    }''')
+    assert requests == ['GET']
+    assert json.loads(result)['offers'] == [17]
+
+
+def test_customization_sync_coalesces_duplicate_reload_reads(workflow_page):
+    page = workflow_page
+    requests = []
+    held = []
+
+    def read(route):
+        requests.append(route.request.method)
+        held.append(route)
+
+    page.route('**/api/user/customizations', read)
+    page.evaluate('''async () => {
+      localStorage.setItem('betterilias_session_id', 'cookie-session');
+      const { customizationSync } = await import('/src/lib/customizationSync.ts');
+      customizationSync.setAuthenticated(true);
+      window.syncReadsDone = Promise.all([
+        customizationSync.syncFromServer(), customizationSync.syncFromServer(),
+      ]);
+    }''')
+    deadline = time.monotonic() + 5
+    while not held and time.monotonic() < deadline:
+        page.wait_for_timeout(20)
+    assert requests == ['GET']
+    held[0].fulfill(content_type='application/json', body=json.dumps({
+        'sync_decision': 'enabled', 'settings': {},
+    }))
+    page.evaluate('syncReadsDone')
+    assert requests == ['GET']
+
+
+def test_customization_sync_retries_a_busy_server_read(workflow_page):
+    page = workflow_page
+    requests = []
+    expected = json.dumps({'sports': [], 'offers': [29], 'reminders': [], 'autoSignIn': []})
+
+    def read(route):
+        requests.append(route.request.method)
+        if len(requests) == 1:
+            route.fulfill(status=503, content_type='application/json', body='{}')
+        else:
+            route.fulfill(content_type='application/json', body=json.dumps({
+                'sync_decision': 'enabled', 'settings': {
+                    'betterilias_unisport_preferences_sync': expected,
+                },
+            }))
+
+    page.route('**/api/user/customizations', read)
+    page.evaluate('''async () => {
+      localStorage.setItem('betterilias_session_id', 'cookie-session');
+      const { customizationSync } = await import('/src/lib/customizationSync.ts');
+      customizationSync.setAuthenticated(false);
+      window.syncReadDone = customizationSync.syncFromServer(true);
+    }''')
+    deadline = time.monotonic() + 5
+    while len(requests) < 2 and time.monotonic() < deadline:
+        page.wait_for_timeout(25)
+    assert requests == ['GET', 'GET']
+    page.evaluate('syncReadDone')
+    assert json.loads(page.evaluate("localStorage.getItem('betterilias_unisport_preferences_sync')"))['offers'] == [29]
+
+
+def test_reload_read_does_not_overwrite_favourite_changed_while_get_is_pending(workflow_page):
+    page = workflow_page
+    held_get = []
+    puts = []
+
+    def respond(route):
+        if route.request.method == 'GET':
+            held_get.append(route)
+            return
+        puts.append(route.request.post_data_json)
+        route.fulfill(content_type='application/json', body=json.dumps({'sync_decision': 'enabled'}))
+
+    page.route('**/api/user/customizations', respond)
+    page.evaluate('''async () => {
+      localStorage.setItem('betterilias_session_id', 'cookie-session');
+      localStorage.setItem('betterilias_sync_decision', 'enabled');
+      const { customizationSync } = await import('/src/lib/customizationSync.ts');
+      const { emitCustomizationChanged } = await import('/src/lib/syncEvents.ts');
+      customizationSync.setAuthenticated(true);
+      window.emitFavouriteSync = value => {
+        const raw = JSON.stringify({sports:[],offers:[value],reminders:[],autoSignIn:[]});
+        localStorage.setItem('betterilias_unisport_preferences_sync', raw);
+        emitCustomizationChanged('betterilias_unisport_preferences_sync', raw);
+      };
+      window.syncRead = customizationSync.syncFromServer();
+    }''')
+    deadline = time.monotonic() + 5
+    while not held_get and time.monotonic() < deadline:
+        page.wait_for_timeout(20)
+    assert held_get
+
+    page.evaluate('emitFavouriteSync(18)')
+    page.wait_for_timeout(250)
+    assert not puts, 'a write made during a settings read should wait for that read'
+
+    held_get[0].fulfill(content_type='application/json', body=json.dumps({
+        'sync_decision': 'enabled', 'settings': {
+            'betterilias_unisport_preferences_sync': json.dumps({
+                'sports': [], 'offers': [17], 'reminders': [], 'autoSignIn': [],
+            }),
+        },
+    }))
+    page.evaluate('syncRead')
+    deadline = time.monotonic() + 5
+    while not puts and time.monotonic() < deadline:
+        page.wait_for_timeout(20)
+    assert puts
+    assert json.loads(page.evaluate("localStorage.getItem('betterilias_unisport_preferences_sync')"))['offers'] == [18]
+    assert json.loads(puts[0]['settings']['betterilias_unisport_preferences_sync'])['offers'] == [18]
 
 
 @pytest.mark.parametrize('width,code,scheme,motion', [(320, 'de', 'dark', 'reduce'), (1280, 'en', 'light', 'no-preference')])

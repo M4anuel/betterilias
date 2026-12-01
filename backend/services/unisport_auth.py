@@ -146,6 +146,26 @@ def disconnect(owner):
         db.execute('DELETE FROM connections WHERE owner=?', (owner,))
 
 
+def clone_connection_for_handoff(source_owner: str) -> str | None:
+    """Issue a new independent UniSport credential cloning a connected account (including refresh_token_enc)."""
+    row = _raw_record(source_owner)
+    if not row:
+        return None
+    state, row_expires, data = row
+    if data.get('phase') != 'connected':
+        return None
+    if row_expires <= time.time():
+        return None
+    if data.get('expires_at', row_expires) <= time.time() and not data.get('refresh_token_enc'):
+        return None
+    new_credential = secrets.token_urlsafe(32)
+    new_owner = digest(new_credential)
+    with database() as db:
+        db.execute('INSERT OR REPLACE INTO connections VALUES (?, ?, ?, ?)',
+                   (new_owner, state, row_expires, json.dumps(data)))
+    return new_credential
+
+
 async def provider_json(url, owner, *, method='GET', data=None, headers=None, transport=None):
     """Pinned origins, bounded bodies, no ambient cookies/proxies/redirects/retries."""
     origin = ISSUER.rstrip('/') if url.startswith(ISSUER) else UNIAPP
