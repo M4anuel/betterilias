@@ -380,8 +380,13 @@ export const App: React.FC = () => {
       if (reqId === authRequestSeq.current) {
         setAuthStatus(status);
         customizationSync.setAuthenticated(Boolean(status.authenticated));
-        if (status.authenticated) {
-          void customizationSync.syncFromServer();
+        // User customization sync is keyed by the verified account identity.
+        // Try it for sessions that still carry ILIAS cookies even when the
+        // auth-status probe cannot confirm the session (e.g. transient probe
+        // failures); the backend remains the authority and rejects unknown
+        // identities.
+        if (status.authenticated || status.cookies_present) {
+          void customizationSync.syncFromServer(!status.authenticated);
         }
       }
     } catch (e) {

@@ -171,6 +171,7 @@ export const cache = {
 
   setUnisportAutoSignInEnabled(enabled: boolean) {
     localStorage.setItem('betterilias_unisport_auto_sign_in', String(enabled));
+    emitCustomizationChanged('betterilias_unisport_auto_sign_in', String(enabled));
     window.dispatchEvent(new Event('betterilias-unisport-settings-changed'));
   },
 

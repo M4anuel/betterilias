@@ -109,6 +109,39 @@ def test_customization_sync_cross_device_and_disable_conflict(tmp_path, monkeypa
     assert body_b["settings"] == {}
 
 
+def test_unisport_preferences_persist_across_browser_sessions(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "sessions_dir", str(tmp_path / "sessions"))
+    monkeypatch.setattr(settings, "users_dir", str(tmp_path / "users"))
+
+    user_key = compute_user_key(user_email="unisport@students.unibe.ch")
+    browser_a = _create_session_for_user(user_key, "unisport-browser-a")
+    browser_b = _create_session_for_user(user_key, "unisport-browser-b")
+    client = TestClient(app)
+    preferences = {
+        "sports": [{"name": "Beachvolleyball", "offerIds": [5778, 5779]}],
+        "offers": [5778],
+        "reminders": [{"id": 5778, "title": "Beachvolleyball", "opens": "2026-12-02T14:30:00+01:00"}],
+        "autoSignIn": ["5778:2026-12-03T18:00:00+01:00"],
+    }
+
+    saved = client.put("/api/user/unisport-preferences", headers={"X-Session-Id": browser_a}, json=preferences)
+    assert saved.status_code == 200
+    assert {key: saved.json()[key] for key in preferences} == preferences
+    assert saved.json()["updated_at"]
+
+    disabled = client.put(
+        "/api/user/customizations",
+        headers={"X-Session-Id": browser_a},
+        json={"sync_decision": "disabled"},
+    )
+    assert disabled.status_code == 200
+
+    loaded = client.get("/api/user/unisport-preferences", headers={"X-Session-Id": browser_b})
+    assert loaded.status_code == 200
+    assert {key: loaded.json()[key] for key in preferences} == preferences
+    assert loaded.json()["updated_at"] == saved.json()["updated_at"]
+
+
 def test_user_state_requires_authenticated_session():
     client = TestClient(app)
     res = client.get("/api/user/customizations")

@@ -18,8 +18,8 @@ const EXACT_SYNC_KEYS = new Set<string>([
   'ilias_ta_filter_grade',
   'ilias_ta_quick_filters',
   'ilias_ta_show_extra_cols',
-  'unisport_favorites',
-  'unisport_favourites',
+  'betterilias_unisport_auto_sign_in',
+  'betterilias_unisport_preferences_sync',
 ]);
 
 const PREFIX_SYNC_KEYS = [

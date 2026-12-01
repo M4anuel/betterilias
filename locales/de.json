@@ -1163,6 +1163,7 @@
   "sync.dialog_accept": "Ja, aktivieren",
   "sync.dialog_decline": "Nein, nicht synchronisieren",
   "User identity could not be resolved for this session.": "Die Benutzeridentität konnte für diese Sitzung nicht ermittelt werden.",
+  "unisport.synced_preferences": "Favoriten und Erinnerungen werden geräteübergreifend synchronisiert.",
   "settings.saver_description": "Schont die ILIAS-Server und spart Daten: Bereits geladene Kurse und Materialien werden innerhalb der gewählten Zeitspanne nicht bei jedem Seitenwechsel erneut abgefragt. Sie können Inhalte jederzeit über den Aktualisieren-Button manuell neu laden.",
   "settings.saver_ttl_label": "Cache-Gültigkeitsdauer",
   "settings.saver_custom": "Benutzerdefiniert...",

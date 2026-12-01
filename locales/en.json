@@ -1163,6 +1163,7 @@
   "sync.dialog_accept": "Yes, enable",
   "sync.dialog_decline": "No, don't sync",
   "User identity could not be resolved for this session.": "User identity could not be resolved for this session.",
+  "unisport.synced_preferences": "Favourites and reminders are synced across your devices.",
   "settings.saver_description": "Reduces load on ILIAS servers and saves data: Cached courses and materials are not re-fetched on every page visit while still fresh. You can always refresh manually via the refresh button.",
   "settings.saver_ttl_label": "Cache validity duration",
   "settings.saver_custom": "Custom...",

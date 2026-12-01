@@ -1,6 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowDownUp, CalendarDays, ChevronRight, Info, RefreshCw, Search } from 'lucide-react';
 import { t, useLanguage } from '../lib/i18n';
+import { emitCustomizationChanged } from '../lib/syncEvents';
+import { API_BASE, sessionFetch } from '../lib/api';
 import { unisportFetch } from '../lib/unisport';
 import { CATALOGUE_TTL, OFFER_TTL, fresh, readPrivate, writePrivate } from '../lib/unisportCache';
 import {
@@ -36,22 +38,55 @@ type Preferences = { sports: FavouriteSport[]; offers: number[]; reminders: Remi
 const emptyPreferences: Preferences = { sports: [], offers: [], reminders: [], autoSignIn: [] };
 const noOffers: UnisportOffer[] = [];
 const explorePageSize = 24;
-const ACTIVE_DAILY_POLL_MS = 30_000;
-const ACTIVE_DAILY_MAX_AGE_SECONDS = 30;
+const ACTIVE_DAILY_POLL_MS = 120_000;
+const ACTIVE_DAILY_MAX_AGE_SECONDS = 120;
 const panel = 'min-w-0 space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700';
+let preferencesRequestQueue: Promise<void> = Promise.resolve();
+
+function queuePreferencesRequest<T>(request: () => Promise<T>): Promise<T> {
+  const result = preferencesRequestQueue.then(request);
+  preferencesRequestQueue = result.then(() => undefined, () => undefined);
+  return result;
+}
+
+async function preferencesFetch(method: 'GET' | 'PUT', body?: string): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(new DOMException('UniSport preferences request timed out', 'AbortError')), 5_000);
+  try {
+    return await sessionFetch(`${API_BASE}/user/unisport-preferences`, {
+      method,
+      ...(method === 'PUT' ? { headers: { 'Content-Type': 'application/json' }, body } : {}),
+      signal: controller.signal,
+    });
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+function normalizePreferences(value: Partial<Preferences> | null | undefined): Preferences {
+  return {
+    sports: Array.isArray(value?.sports) ? value.sports.filter(item => typeof item?.name === 'string' && Array.isArray(item.offerIds)) : [],
+    offers: Array.isArray(value?.offers) ? value.offers.filter(id => Number.isInteger(id) && id > 0) : [],
+    reminders: Array.isArray(value?.reminders) ? value.reminders.filter(item => Number.isInteger(item?.id) && typeof item?.title === 'string' && typeof item?.opens === 'string') : [],
+    autoSignIn: Array.isArray(value?.autoSignIn) ? value.autoSignIn.filter(item => typeof item === 'string') : [],
+  };
+}
 
 function readPreferences(key: string): Preferences {
-  try {
-    const data = JSON.parse(localStorage.getItem(key) || 'null');
-    if (Array.isArray(data?.sports) && Array.isArray(data.offers) && Array.isArray(data.reminders)) {
-      return {
-        offers: data.offers,
-        reminders: data.reminders,
-        autoSignIn: Array.isArray(data.autoSignIn) ? data.autoSignIn.filter((key: unknown) => typeof key === 'string') : [],
-        sports: (data.sports as FavouriteSport[]).filter(item => typeof item?.name === 'string' && Array.isArray(item.offerIds)),
-      };
-    }
-  } catch { /* Preferences can still be used in memory. */ }
+  // The canonical key is the cross-browser source of truth. A scoped key is
+  // retained only as a migration fallback for installations predating sync.
+  for (const candidate of ['betterilias_unisport_preferences_sync', key]) {
+    try {
+      const data = JSON.parse(localStorage.getItem(candidate) || 'null');
+      if (Array.isArray(data?.sports) && Array.isArray(data.offers) && Array.isArray(data.reminders)) {
+        const parsed = normalizePreferences(data);
+        if (candidate === 'betterilias_unisport_preferences_sync') return parsed;
+        if (parsed.sports.length || parsed.offers.length || parsed.reminders.length || parsed.autoSignIn.length) {
+          return parsed;
+        }
+      }
+    } catch { /* Preferences can still be used in memory. */ }
+  }
   return emptyPreferences;
 }
 
@@ -59,6 +94,8 @@ function useSportPreferences(scope: string | null | undefined, affiliation: stri
   const key = 'betterilias_unisport_preferences:' + JSON.stringify(scope && affiliation ? [scope, affiliation] : []);
   const [current, setCurrent] = useState(() => ({ key, data: readPreferences(key) }));
   const [error, setError] = useState(false);
+  const [serverSynced, setServerSynced] = useState(false);
+  const revision = useRef(0);
   const data = current.key === key ? current.data : readPreferences(key);
   useEffect(() => {
     const changed = (event: StorageEvent) => {
@@ -66,16 +103,85 @@ function useSportPreferences(scope: string | null | undefined, affiliation: stri
     };
     setError(false);
     window.addEventListener('storage', changed);
-    return () => window.removeEventListener('storage', changed);
+    const startedAtRevision = revision.current;
+    let cancelled = false;
+    void queuePreferencesRequest(async () => {
+      const response = await preferencesFetch('GET');
+      if (!response.ok) {
+        if (response.status >= 500) setError(true);
+        return null;
+      }
+      const stored = await response.json() as Partial<Preferences> & { updated_at?: string | null };
+      if (!stored.updated_at) {
+        const legacy = readPreferences(key);
+        if (legacy.sports.length || legacy.offers.length || legacy.reminders.length || legacy.autoSignIn.length) {
+          const migrated = await preferencesFetch('PUT', JSON.stringify(legacy));
+          if (migrated.ok) return { preferences: legacy, updatedAt: new Date().toISOString() };
+        }
+      }
+      return { preferences: normalizePreferences(stored), updatedAt: stored.updated_at || null };
+    }).then(remote => {
+      if (!remote || cancelled || revision.current !== startedAtRevision) return;
+      const serialized = JSON.stringify(remote.preferences);
+      try {
+        localStorage.setItem(key, serialized);
+        localStorage.setItem('betterilias_unisport_preferences_sync', serialized);
+      } catch { /* Keep the server response in memory if local storage is unavailable. */ }
+      setCurrent({ key, data: remote.preferences });
+      setServerSynced(Boolean(remote.updatedAt));
+      setError(false);
+    }).catch(() => { /* Local preferences remain available when the server is offline. */ });
+    return () => {
+      cancelled = true;
+      window.removeEventListener('storage', changed);
+    };
   }, [key]);
 
   function update(change: (preferences: Preferences) => Preferences) {
     const next = change(data);
+    revision.current += 1;
     setCurrent({ key, data: next });
-    try { localStorage.setItem(key, JSON.stringify(next)); setError(false); }
-    catch { setError(true); }
+    try {
+      const serialized = JSON.stringify(next);
+      localStorage.setItem(key, serialized);
+      localStorage.setItem('betterilias_unisport_preferences_sync', serialized);
+      emitCustomizationChanged('betterilias_unisport_preferences_sync', serialized);
+      setError(false);
+    } catch { setError(true); }
+    const payload = JSON.stringify(next);
+    const updateRevision = revision.current;
+    setServerSynced(false);
+    const save = async (attempt = 0): Promise<void> => {
+      try {
+        const response = await queuePreferencesRequest(() => preferencesFetch('PUT', payload));
+        if (response.ok) {
+          if (revision.current === updateRevision) { setServerSynced(true); setError(false); }
+          return;
+        }
+        if ((response.status === 408 || response.status === 429 || response.status >= 500) && attempt < 3) {
+          if (revision.current !== updateRevision) return;
+          await new Promise(resolve => window.setTimeout(resolve, 500 * (2 ** attempt)));
+          return save(attempt + 1);
+        }
+        if (revision.current === updateRevision) {
+          setServerSynced(false);
+          setError(response.status !== 401 && response.status !== 409);
+        }
+      } catch {
+        if (attempt < 3) {
+          if (revision.current !== updateRevision) return;
+          await new Promise(resolve => window.setTimeout(resolve, 500 * (2 ** attempt)));
+          return save(attempt + 1);
+        }
+        if (revision.current === updateRevision) {
+          setServerSynced(false);
+          setError(true);
+        }
+      }
+    };
+    void save();
   }
-  return { data, update, error };
+  return { data, update, error, serverSynced };
 }
 
 function toggle<T>(values: T[], value: T) {
@@ -226,7 +332,7 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
         : item;
     });
   }, [catalogue.data?.items, catalogue.data?.fetched_at, dailySpaces]);
-  const { data: preferences, update, error: preferencesError } = useSportPreferences(scope, affiliation);
+  const { data: preferences, update, error: preferencesError, serverSynced: preferencesSynced } = useSportPreferences(scope, affiliation);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
   const [offerType, setOfferType] = useState('');
@@ -268,9 +374,15 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
 
   useEffect(() => onOffersLoaded?.(offers), [offers, onOffersLoaded]);
   const activeDailyKey = useMemo(
-    () => (catalogue.data?.items ?? noOffers)
-      .filter(item => cardOfferType(item) === 'daily' && hasActiveRegistration(item, now))
-      .map(item => item.id).join(','),
+    () => [...new Set(
+      (catalogue.data?.items ?? noOffers)
+        .filter(item => {
+          if (cardOfferType(item) !== 'daily') return false;
+          const state = registrationState(item, now);
+          return state === 'available' || state === 'full';
+        })
+        .map(item => item.id),
+    )].join(','),
     [catalogue.data?.items, now],
   );
   const lastDailyCheck = useRef(0);
@@ -844,15 +956,56 @@ export function UnisportCatalogue({ credential, scope, affiliation, onOffersLoad
       {registrations?.(openOffer)}
       <section className={panel}>
         <h2 className="font-bold">{t('unisport.favourites')}</h2>
-        <p className="text-sm text-slate-600 dark:text-slate-400">{t('unisport.local_preferences')}</p>
-        {favouriteSports()}
-        {preferences.offers.map(offerId => {
-          const offer = byId.get(offerId);
-          return offer ? renderSession(offer) : <div key={offerId} className="flex items-center gap-2">
-            <span>{t('unisport.missing_offer')}</span>
-            <Button onClick={() => update(data => ({ ...data, offers: toggle(data.offers, offerId) }))}>{t('unisport.remove')}</Button>
-          </div>;
-        })}
+        <p className="text-sm text-slate-600 dark:text-slate-400">
+          {t(preferencesSynced ? 'unisport.synced_preferences' : 'unisport.local_preferences')}
+        </p>
+        {(favouriteNames.size > 0 || preferences.offers.length === 0) && favouriteSports()}
+        {(() => {
+          const resolved: UnisportOffer[] = [];
+          const missing: number[] = [];
+          for (const offerId of preferences.offers) {
+            const offer = byId.get(offerId);
+            if (offer) resolved.push(offer);
+            else missing.push(offerId);
+          }
+          const byDay = new Map<string, UnisportOffer[]>();
+          for (const offer of resolved) {
+            const start = instant(offer.begin);
+            const day = Number.isFinite(start) ? sportDay(start) : '';
+            const bucket = byDay.get(day);
+            if (bucket) bucket.push(offer);
+            else byDay.set(day, [offer]);
+          }
+          const dayGroups = [...byDay.entries()]
+            .sort(([a], [b]) => (!a ? 1 : !b ? -1 : a.localeCompare(b)))
+            .map(([day, items]) => [
+              day,
+              items.sort((a, b) => (instant(a.begin) || 0) - (instant(b.begin) || 0) || a.title.localeCompare(b.title, language)),
+            ] as const);
+
+          return (
+            <div className="space-y-4">
+              {dayGroups.map(([day, items]) => (
+                <div key={day || 'undated'} className="space-y-2">
+                  {day && (
+                    <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                      {sportDayLabel(day, language)}
+                    </h3>
+                  )}
+                  <div className="grid min-w-0 gap-3 @xl:grid-cols-2 @4xl:grid-cols-3">
+                    {items.map(renderSession)}
+                  </div>
+                </div>
+              ))}
+              {missing.map(offerId => (
+                <div key={offerId} className="flex items-center gap-2">
+                  <span>{t('unisport.missing_offer')}</span>
+                  <Button onClick={() => update(data => ({ ...data, offers: toggle(data.offers, offerId) }))}>{t('unisport.remove')}</Button>
+                </div>
+              ))}
+            </div>
+          );
+        })()}
       </section>
       <section className={panel}>
         <h2 className="font-bold">{t('unisport.reminders')}</h2>

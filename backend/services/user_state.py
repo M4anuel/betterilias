@@ -25,6 +25,7 @@ class UserStateStore:
     Stores:
       - `autologins`: mandatory per-user autologin entries (always persisted).
       - `customizations`: opt-in cross-device UI customization sync state.
+      - `unisport_preferences`: account-owned UniSport preferences, always persisted.
     """
 
     def _user_file(self, user_key: str) -> Path:
@@ -66,6 +67,29 @@ class UserStateStore:
             "settings": dict(cust.get("settings") or {}) if decision == "enabled" else {},
             "conflict_disabled": False,
         }
+
+    def get_unisport_preferences(self, user_key: str) -> Dict[str, Any]:
+        data = self._read_raw(self._user_file(user_key))
+        preferences = data.get("unisport_preferences") or {}
+        return {
+            "sports": preferences.get("sports", []),
+            "offers": preferences.get("offers", []),
+            "reminders": preferences.get("reminders", []),
+            "autoSignIn": preferences.get("autoSignIn", []),
+            "updated_at": preferences.get("updated_at"),
+        }
+
+    @coordinated(lambda self, user_key, **_: "user_state:" + sanitize_user_key(user_key))
+    def set_unisport_preferences(self, user_key: str, *, preferences: Dict[str, Any]) -> Dict[str, Any]:
+        path = self._user_file(user_key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        record = self._read_raw(path) or self._default_record(user_key)
+        record["unisport_preferences"] = {
+            **preferences,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        atomic_json(path, record)
+        return dict(record["unisport_preferences"])
 
     @coordinated(lambda self, user_key, **_: "user_state:" + sanitize_user_key(user_key))
     def update_customizations(

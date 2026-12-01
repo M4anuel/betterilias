@@ -51,7 +51,8 @@ OPERATIONS = frozenset('grade allocation feedback_upload feedback_delete feedbac
     'folder_create course_upload material_delete material_order membership '
     'calendar_create calendar_update calendar_duplicate calendar_delete calendar_color '
     'calendar_ignore calendar_import calendar_token_rotate calendar_token_revoke '
-    'user_customizations_update user_autologin_save user_autologin_delete '
+    'user_customizations_update user_unisport_preferences_get user_unisport_preferences_put '
+    'user_autologin_save user_autologin_delete '
     'auth_sync auth_logout auth_claim auth_handoff'.split())
 OUTCOMES = frozenset(('started', 'returned', 'partial', 'rejected', 'uncertain', 'failed'))
 METHODS = frozenset(('GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'))

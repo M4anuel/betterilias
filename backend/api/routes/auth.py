@@ -1,8 +1,9 @@
 from backend.observability import audit
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 import asyncio
 import httpx
+import re
 from backend.outbound_budget import OutboundUnavailable
 from backend.outbound_targets import OutboundTargetRejected
 from backend.services.session_logout import end_native_session
@@ -14,7 +15,7 @@ from backend.api.deps import get_ilias_client, get_session_manager, get_optional
 from backend.auth.session import SessionManager
 from backend.schemas import AuthStatus, ExtensionSyncInput, ExtensionSyncResponse, MobileSessionResponse
 from backend.services.ilias_client import IliasClient
-from backend.coordination import issue_handoff, claim_handoff
+from backend.coordination import issue_handoff, claim_handoff_details
 
 router = APIRouter(prefix='/auth', tags=['Authentication'])
 
@@ -22,12 +23,20 @@ router = APIRouter(prefix='/auth', tags=['Authentication'])
 @router.post('/mobile-session', response_model=MobileSessionResponse)
 @audit('auth_handoff')
 async def prepare_mobile_session(response: Response,
+    x_unisport_session: Optional[str] = Header(default=None),
     client: IliasClient = Depends(get_ilias_client),
     manager: SessionManager = Depends(get_session_manager)):
     if manager.session_id == 'default' or not (await client.get_auth_status()).authenticated:
         raise HTTPException(401, detail=t('auth.session_required'))
+    unisport_owner = None
+    if x_unisport_session and re.fullmatch(r'[A-Za-z0-9_-]{43}', x_unisport_session):
+        from backend.services import unisport_auth
+        candidate_owner = unisport_auth.digest(x_unisport_session)
+        row = unisport_auth._raw_record(candidate_owner)
+        if row and row[2].get('phase') == 'connected':
+            unisport_owner = candidate_owner
     response.headers['Cache-Control'] = 'no-store'
-    return {'handoff_token': issue_handoff(manager.session_id), 'expires_in': 60}
+    return {'handoff_token': issue_handoff(manager.session_id, unisport_owner=unisport_owner), 'expires_in': 60}
 
 
 class HandoffClaim(BaseModel):
@@ -37,11 +46,17 @@ class HandoffClaim(BaseModel):
 @router.post('/claim')
 @audit('auth_claim')
 def claim_connection(payload: HandoffClaim, response: Response):
-    sid = claim_handoff(payload.token)
+    sid, unisport_owner = claim_handoff_details(payload.token)
     if not sid or not SessionManager(sid).has_cookies():
         raise HTTPException(401, detail=t('auth.handoff_expired'))
     browser_cookie(response, sid)
-    return {'session_id': sid}
+    result: Dict[str, Any] = {'session_id': sid}
+    if unisport_owner:
+        from backend.services import unisport_auth
+        mobile_unisport = unisport_auth.clone_connection_for_handoff(unisport_owner)
+        if mobile_unisport:
+            result['unisport_session'] = mobile_unisport
+    return result
 
 
 @router.get('/status', response_model=AuthStatus)
