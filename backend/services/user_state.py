@@ -71,6 +71,20 @@ class UserStateStore:
     def get_unisport_preferences(self, user_key: str) -> Dict[str, Any]:
         data = self._read_raw(self._user_file(user_key))
         preferences = data.get("unisport_preferences") or {}
+        if not isinstance(preferences, dict):
+            preferences = {}
+        if not preferences.get("updated_at"):
+            # Migrate preferences saved by the earlier opt-in customization-sync implementation.
+            legacy_raw = ((data.get("customizations") or {}).get("settings") or {}).get(
+                "betterilias_unisport_preferences_sync"
+            )
+            if isinstance(legacy_raw, str):
+                try:
+                    legacy = json.loads(legacy_raw)
+                    if isinstance(legacy, dict):
+                        preferences = {**legacy, "updated_at": None}
+                except (TypeError, ValueError):
+                    pass
         return {
             "sports": preferences.get("sports", []),
             "offers": preferences.get("offers", []),

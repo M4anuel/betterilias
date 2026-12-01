@@ -1,7 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowDownUp, CalendarDays, ChevronRight, Info, RefreshCw, Search } from 'lucide-react';
 import { t, useLanguage } from '../lib/i18n';
-import { emitCustomizationChanged } from '../lib/syncEvents';
 import { API_BASE, sessionFetch } from '../lib/api';
 import { unisportFetch } from '../lib/unisport';
 import { CATALOGUE_TTL, OFFER_TTL, fresh, readPrivate, writePrivate } from '../lib/unisportCache';
@@ -105,22 +104,42 @@ function useSportPreferences(scope: string | null | undefined, affiliation: stri
     window.addEventListener('storage', changed);
     const startedAtRevision = revision.current;
     let cancelled = false;
-    void queuePreferencesRequest(async () => {
-      const response = await preferencesFetch('GET');
-      if (!response.ok) {
-        if (response.status >= 500) setError(true);
+    const loadFromServer = async (attempt = 0): Promise<{ preferences: Preferences; updatedAt: string | null } | null> => {
+      try {
+        return await queuePreferencesRequest(async () => {
+          const response = await preferencesFetch('GET');
+          if (!response.ok) {
+            if ((response.status === 408 || response.status === 429 || response.status >= 500) && attempt < 3) {
+              throw new Error('Temporary UniSport preference load failure');
+            }
+            if (response.status >= 500) setError(true);
+            return null;
+          }
+          const stored = await response.json() as Partial<Preferences> & { updated_at?: string | null };
+          if (!stored.updated_at) {
+            const legacy = readPreferences(key);
+            if (legacy.sports.length || legacy.offers.length || legacy.reminders.length || legacy.autoSignIn.length) {
+              const migrated = await preferencesFetch('PUT', JSON.stringify(legacy));
+              if (migrated.ok) return { preferences: legacy, updatedAt: new Date().toISOString() };
+              if ((migrated.status === 408 || migrated.status === 429 || migrated.status >= 500) && attempt < 3) {
+                throw new Error('Temporary UniSport preference migration failure');
+              }
+              if (migrated.status >= 500) setError(true);
+              return { preferences: legacy, updatedAt: null };
+            }
+          }
+          return { preferences: normalizePreferences(stored), updatedAt: stored.updated_at || null };
+        });
+      } catch {
+        if (attempt < 3) {
+          await new Promise(resolve => window.setTimeout(resolve, 500 * (2 ** attempt)));
+          return loadFromServer(attempt + 1);
+        }
+        setError(true);
         return null;
       }
-      const stored = await response.json() as Partial<Preferences> & { updated_at?: string | null };
-      if (!stored.updated_at) {
-        const legacy = readPreferences(key);
-        if (legacy.sports.length || legacy.offers.length || legacy.reminders.length || legacy.autoSignIn.length) {
-          const migrated = await preferencesFetch('PUT', JSON.stringify(legacy));
-          if (migrated.ok) return { preferences: legacy, updatedAt: new Date().toISOString() };
-        }
-      }
-      return { preferences: normalizePreferences(stored), updatedAt: stored.updated_at || null };
-    }).then(remote => {
+    };
+    void loadFromServer().then(remote => {
       if (!remote || cancelled || revision.current !== startedAtRevision) return;
       const serialized = JSON.stringify(remote.preferences);
       try {
@@ -145,7 +164,6 @@ function useSportPreferences(scope: string | null | undefined, affiliation: stri
       const serialized = JSON.stringify(next);
       localStorage.setItem(key, serialized);
       localStorage.setItem('betterilias_unisport_preferences_sync', serialized);
-      emitCustomizationChanged('betterilias_unisport_preferences_sync', serialized);
       setError(false);
     } catch { setError(true); }
     const payload = JSON.stringify(next);

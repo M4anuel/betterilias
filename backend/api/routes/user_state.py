@@ -121,7 +121,6 @@ async def update_customizations(
 
 
 @router.get("/unisport-preferences", response_model=UnisportPreferencesResponse)
-@audit("user_unisport_preferences_get")
 async def get_unisport_preferences(manager: SessionManager = Depends(get_session_manager)):
     user_key = await _require_user_key(manager)
     stored = user_state_store.get_unisport_preferences(user_key)

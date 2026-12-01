@@ -1,3 +1,5 @@
+import json
+
 from fastapi.testclient import TestClient
 
 from backend.auth.session import SessionManager, compute_user_key
@@ -140,6 +142,32 @@ def test_unisport_preferences_persist_across_browser_sessions(tmp_path, monkeypa
     assert loaded.status_code == 200
     assert {key: loaded.json()[key] for key in preferences} == preferences
     assert loaded.json()["updated_at"] == saved.json()["updated_at"]
+
+
+def test_unisport_preferences_read_legacy_customization_value(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "sessions_dir", str(tmp_path / "sessions"))
+    monkeypatch.setattr(settings, "users_dir", str(tmp_path / "users"))
+
+    user_key = compute_user_key(user_email="legacy-unisport@students.unibe.ch")
+    session_id = _create_session_for_user(user_key, "legacy-unisport-browser")
+    client = TestClient(app)
+    legacy = {
+        "sports": [{"name": "Tennis", "offerIds": [28119]}],
+        "offers": [28119], "reminders": [], "autoSignIn": [],
+    }
+    enabled = client.put(
+        "/api/user/customizations",
+        headers={"X-Session-Id": session_id},
+        json={"sync_decision": "enabled", "settings": {
+            "betterilias_unisport_preferences_sync": json.dumps(legacy),
+        }},
+    )
+    assert enabled.status_code == 200
+
+    loaded = client.get("/api/user/unisport-preferences", headers={"X-Session-Id": session_id})
+    assert loaded.status_code == 200
+    assert {key: loaded.json()[key] for key in legacy} == legacy
+    assert loaded.json()["updated_at"] is None
 
 
 def test_user_state_requires_authenticated_session():

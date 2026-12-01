@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import time
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 import pytest
@@ -279,11 +280,13 @@ def test_indexeddb_survives_remount_and_explicit_refresh_bypasses_it(workflow_pa
 def test_catalogue_does_not_poll_every_30_seconds_and_polls_only_active_daily_offers(workflow_page):
     page = workflow_page
     tr = language(page, 'en', 'light')
+    fixed_now = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+    page.clock.install(time=fixed_now)
     requests = []
     places = ['5 places']
-    now_iso = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - 60))
-    later_iso = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 3600))
-    begin_iso = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 86400))
+    now_iso = (fixed_now - timedelta(seconds=60)).isoformat()
+    later_iso = (fixed_now + timedelta(hours=1)).isoformat()
+    begin_iso = (fixed_now + timedelta(days=1)).isoformat()
     daily_offer = {
         **offer(1),
         'opens': now_iso,
@@ -300,8 +303,8 @@ def test_catalogue_does_not_poll_every_30_seconds_and_polls_only_active_daily_of
         'sport': 'Volleyball',
         'opens': now_iso,
         'closes': later_iso,
-        'begin': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 7 * 86400)),
-        'end': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 7 * 86400)),
+        'begin': (fixed_now + timedelta(days=7)).isoformat(),
+        'end': (fixed_now + timedelta(days=7)).isoformat(),
         'registration_state': 1,
         'free_places': '9 places',
         'status': 'Offen',
@@ -314,16 +317,19 @@ def test_catalogue_does_not_poll_every_30_seconds_and_polls_only_active_daily_of
             data = {
                 'items': [{**daily_offer, 'free_places': places[0]}, non_daily_offer],
                 'sports': ['Ball sports', 'Volleyball'],
-                'fetched_at': time.time(),
+                    'fetched_at': fixed_now.timestamp(),
                 'stale': False,
             }
         elif url.path.endswith('/offers/1'):
-            data = {'offer': {**daily_offer, 'free_places': places[0]}, 'fetched_at': time.time(), 'stale': False}
+            data = {'offer': {**daily_offer, 'free_places': places[0]}, 'fetched_at': fixed_now.timestamp(), 'stale': False}
         else:
             data = {'items': []}
         route.fulfill(content_type='application/json', body=json.dumps(data))
 
-    page.clock.install()
+    page.route('**/api/user/unisport-preferences', lambda route: route.fulfill(
+        content_type='application/json',
+        body=json.dumps({'sports': [], 'offers': [], 'reminders': [], 'autoSignIn': [], 'updated_at': '2026-12-01T00:00:00Z'}),
+    ))
     page.route('**/api/unisport/**', handle)
     mount(page, scope=None)
     page.get_by_text('5 free places', exact=True).wait_for()
