@@ -145,6 +145,7 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
   private data; persist dispatch receipts and never automatically replay a POST.
   Keep catalogue caching independent. Protocol and limitations are documented in
   `docs/UNISPORT_INTEGRATION.md`; live booking acceptance remains a manual check.
+- [x] Explain participant-list Companion failures and verify retry recovery (1.18.2, Companion 1.7.2).
 - [x] Add direct Anmeldeliste access (1.6.0) from existing registrations and
   verified signup results, using the ZSSW website course ID from cached offer
   URLs. Open the official participant page in a new tab with its own browser
