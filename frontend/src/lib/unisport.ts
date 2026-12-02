@@ -49,6 +49,8 @@ export function unisportCompanionRequest<T>(message: Record<string, unknown>, ti
         const keys: Record<string, TranslationKey> = {
           participants_login_required: 'unisport.participants_login_required', participants_read_failed: 'unisport.participants_read_failed',
           participants_session_changed: 'unisport.participants_session_changed', participants_unavailable: 'unisport.participants_unavailable',
+          participants_companion_settings: 'unisport.participants_companion_settings',
+          participants_browser_context: 'unisport.participants_browser_context',
         };
         reject(new UnisportCompanionError(code || 'companion_required', keys[code || ''] || 'unisport.companion_required'));
       }

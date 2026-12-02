@@ -25,11 +25,15 @@
     if (!TYPES.includes(message?.type)) return false;
     (async () => {
       try {
-        if (!await globalThis.BetterIliasUnisportPage(sender) || sender.tab.incognito
-            || sender.tab.cookieStoreId && !['firefox-default', '0'].includes(sender.tab.cookieStoreId)
-            || !/^[a-f0-9]{64}$/.test(message.scope || '')
+        if (!await globalThis.BetterIliasUnisportPage(sender)) {
+          respond({ success: false, code: 'participants_companion_settings' }); return;
+        }
+        if (sender.tab.incognito || sender.tab.cookieStoreId && !['firefox-default', '0'].includes(sender.tab.cookieStoreId)) {
+          respond({ success: false, code: 'participants_browser_context' }); return;
+        }
+        if (!/^[a-f0-9]{64}$/.test(message.scope || '')
             || typeof message.affiliation !== 'string' || !message.affiliation || message.affiliation.length > 512) {
-          respond({ success: false, code: 'participants_unavailable' }); return;
+          respond({ success: false, code: 'participants_session_changed' }); return;
         }
         if (message.type === 'UNISPORT_PARTICIPANTS_LOGIN') {
           if (message.course !== undefined && !/^[1-9]\d{0,11}$/.test(message.course)) throw new Error();

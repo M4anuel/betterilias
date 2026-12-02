@@ -79,7 +79,10 @@ def test_chromium_participants_cookie_session_fetch_bounds_and_trusted_sender(tm
             assert 'synthetic-account-A' not in json.dumps(result)
             assert reads==[{'path':'/usp/zms/aii/anmeldeliste/3003/index_ger.html','cookie':'PHPSESSID=synthetic-account-A','authorization':None}]
             denied=await_setup.evaluate('(m)=>chrome.runtime.sendMessage(m)',{'type':'UNISPORT_PARTICIPANTS_CONTEXT',**MESSAGE})
-            assert not denied['success'] and len(reads)==1
+            assert denied == {'success': False, 'code': 'participants_companion_settings'}
+            invalid = invoke({'type':'UNISPORT_PARTICIPANTS_CONTEXT', **MESSAGE, 'scope':'invalid'})
+            assert invalid['code'] == 'participants_session_changed' and not invalid['success']
+            assert len(reads) == 1
             # A website session may also live below / rather than at the root.
             context.add_cookies([{'url':origin+'/usp/zms/aii/anmeldeliste/3003/','name':'scoped-session','value':'synthetic-scoped','sameSite':'Lax'}])
             scoped=invoke({'type':'UNISPORT_PARTICIPANTS_CONTEXT',**MESSAGE})

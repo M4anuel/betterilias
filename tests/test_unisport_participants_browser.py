@@ -1,4 +1,5 @@
 """Official participant-list navigation; synthetic accounts and names only."""
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -44,6 +45,24 @@ def mount_dialog(page):
     }''',OFFICIAL)
 
 
+@pytest.mark.parametrize('reason', ['participants_companion_settings', 'participants_browser_context'])
+def test_participant_retry_checks_companion_again(workflow_page, reason):
+    page = workflow_page
+    page.set_viewport_size({'width': 390, 'height': 844})
+    tr = language(page, 'de', 'dark')
+    companion(page)
+    mount_dialog(page)
+    page.evaluate('reason => window.participantFailure = reason', reason)
+    page.get_by_role('button', name=tr['unisport.participants'], exact=True).click()
+    page.get_by_text(tr[f'unisport.{reason}'], exact=True).wait_for()
+    assert page.evaluate('participantReads') == 0
+
+    page.evaluate("window.participantFailure = ''")
+    page.get_by_role('button', name='Erneut versuchen', exact=True).click()
+    page.get_by_text('Ada', exact=True).wait_for()
+    assert page.evaluate('participantReads') == 1
+
+
 def test_website_course_mapping_rejects_other_origins_and_never_guesses_native_id(workflow_page):
     cases = [OFFICIAL, OFFICIAL+'?source=app#details', OFFICIAL.replace('/angebot/','/program/').replace('_ger','_eng'),
         OFFICIAL.replace('/angebot/','/offre/').replace('_ger','_fra')]
@@ -66,7 +85,8 @@ def test_website_course_mapping_rejects_other_origins_and_never_guesses_native_i
 @pytest.mark.parametrize('code,scheme', [('en','light'),('de','dark'),('en','dark'),('de','light')])
 def test_cached_scraped_dialog_live_filter_resizing_and_registrations(workflow_page,width,height,code,scheme):
     page=workflow_page;page.set_viewport_size({'width':width,'height':height});tr=language(page,code,scheme);calls=[]
-    fetched_at=time.time()-20
+    page.clock.set_fixed_time(datetime(2026, 11, 29, tzinfo=timezone.utc))
+    fetched_at=datetime(2026, 11, 29, tzinfo=timezone.utc).timestamp()-20
     companion(page)
     unwanted=[];page.route('https://untrusted.invalid/**',lambda route:(unwanted.append(route.request.url),route.fulfill(status=204)))
     items=[{**offer(28028),'title':'Synthetic Archery','url':OFFICIAL},
