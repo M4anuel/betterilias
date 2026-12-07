@@ -22,6 +22,7 @@ from backend.services.unisport_client import UnisportReadError
 POLL_INTERVAL = 15.0
 OPEN_RETRY_DELAYS = (0.5, 1.0, 3.0, 5.0, 10.0, 30.0)
 OPEN_GRACE_SECONDS = 60.0
+SERIES_RECHECK_SECONDS = 300.0
 logger = logging.getLogger(__name__)
 
 
@@ -60,6 +61,8 @@ def _tables(db: sqlite3.Connection) -> None:
         db.execute('ALTER TABLE sport_autosign_rules ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0')
     if 'next_attempt_at' not in columns:
         db.execute('ALTER TABLE sport_autosign_rules ADD COLUMN next_attempt_at REAL')
+    if 'series_after' not in columns:
+        db.execute('ALTER TABLE sport_autosign_rules ADD COLUMN series_after REAL')
     db.execute(
         'CREATE INDEX IF NOT EXISTS idx_sport_autosign_due '
         'ON sport_autosign_rules (status, opens_at)'
@@ -136,7 +139,8 @@ def upsert_rule(
     clean_begin = begin.strip() if mode == 'once' else ''
     if mode == 'once' and _parse_iso_timestamp(clean_begin) is None:
         raise AutosignError('invalid_begin')
-    opens_at = _parse_iso_timestamp(opens)
+    # The catalogue's opening hint can belong to an earlier series occurrence.
+    opens_at = _parse_iso_timestamp(opens) if mode == 'once' else None
     clean_title = title.strip()[:300]
     now = time.time()
     with auth.database() as db:
@@ -202,24 +206,15 @@ def _update_rule_status(
     status: str,
     last_error: str = '',
     last_intent: str = '',
-    opens_at: float | None = None,
-    keep_opens_at: bool = True,
 ) -> None:
     now = time.time()
     with auth.database() as db:
         _tables(db)
-        if keep_opens_at:
-            db.execute(
-                'UPDATE sport_autosign_rules SET status=?, last_error=?, last_intent=?, '
-                'retry_count=0, next_attempt_at=NULL, last_run_at=?, updated_at=? WHERE id=?',
-                (status, last_error[:500], last_intent, now, now, rule_id),
-            )
-        else:
-            db.execute(
-                'UPDATE sport_autosign_rules SET status=?, last_error=?, last_intent=?, '
-                'opens_at=?, retry_count=0, next_attempt_at=NULL, last_run_at=?, updated_at=? WHERE id=?',
-                (status, last_error[:500], last_intent, opens_at, now, now, rule_id),
-            )
+        db.execute(
+            'UPDATE sport_autosign_rules SET status=?, last_error=?, last_intent=?, '
+            'retry_count=0, next_attempt_at=NULL, last_run_at=?, updated_at=? WHERE id=?',
+            (status, last_error[:500], last_intent, now, now, rule_id),
+        )
 
 
 def _schedule_open_retry(rule_id: str, retry_count: int) -> float | None:
@@ -238,6 +233,21 @@ def _schedule_open_retry(rule_id: str, retry_count: int) -> float | None:
     return delay
 
 
+def _schedule_series(rule_id: str, *, opens_at: float | None = None, completed: float | None = None,
+                     reason: str = '', receipt: str | None = None) -> str:
+    now = time.time()
+    with auth.database() as db:
+        db.execute(
+            "UPDATE sport_autosign_rules SET opens_at=?, next_attempt_at=?, retry_count=0, "
+            "series_after=COALESCE(?, series_after), last_error=?, "
+            "last_intent=COALESCE(?, last_intent), last_run_at=COALESCE(?, last_run_at), updated_at=? "
+            "WHERE id=? AND status='scheduled'",
+            (opens_at, now + SERIES_RECHECK_SECONDS if opens_at is None else None,
+             completed, reason, receipt, now if receipt else None, now, rule_id),
+        )
+    return 'scheduled'
+
+
 async def _execute_rule(rule_id: str) -> str | None:
     """Execute one scheduled rule under SharedLock; returns final status or None."""
     async with SharedLock('unisport-autosign:' + rule_id).async_():
@@ -245,17 +255,20 @@ async def _execute_rule(rule_id: str) -> str | None:
             _tables(db)
             row = db.execute(
                 'SELECT id, owner, scope, affiliation, offer_id, begin, mode, opens_at, locale, status, '
-                'retry_count, next_attempt_at '
+                'retry_count, next_attempt_at, series_after, last_run_at, last_intent '
                 'FROM sport_autosign_rules WHERE id=?',
                 (rule_id,),
             ).fetchone()
         if not row:
             return None
-        _, owner, scope, affiliation, offer_id, begin, mode, opens_at, locale, status, retry_count, next_attempt_at = row
+        (_, owner, scope, affiliation, offer_id, begin, mode, opens_at, locale,
+         status, retry_count, next_attempt_at, series_after, last_run_at, last_intent) = row
         if status != 'scheduled':
             return status
         now = time.time()
         if retry_count > 0 and opens_at is not None and opens_at + OPEN_GRACE_SECONDS <= now:
+            if mode == 'series':
+                return _schedule_series(rule_id, reason='booking_unavailable')
             _update_rule_status(rule_id, status='failed', last_error='booking_unavailable')
             return 'failed'
         if next_attempt_at is not None and next_attempt_at > now:
@@ -273,15 +286,38 @@ async def _execute_rule(rule_id: str) -> str | None:
             return 'auth_expired'
 
         target_begin = begin
-        if mode == 'series' and not target_begin:
+        if mode == 'series':
             try:
                 async with booking.UnisportClient(booking.account_for(data)) as client:
                     raw = await client.offer(offer_id, locale)
-                target_begin = booking.occurrence(raw) or ''
-            except (UnisportReadError, OutboundUnavailable, booking.BookingError) as exc:
-                code = exc.code if isinstance(exc, booking.BookingError) else 'read_failed'
-                _update_rule_status(rule_id, status='failed', last_error=code)
-                return 'failed'
+            except (UnisportReadError, OutboundUnavailable, booking.BookingError):
+                return _schedule_series(rule_id, reason='read_failed')
+
+            target_begin = booking.occurrence(raw) or ''
+            start = _parse_iso_timestamp(target_begin)
+            now = time.time()
+            if raw.get('id') != offer_id or start is None or start <= now or raw.get('outage'):
+                return _schedule_series(rule_id, reason='offer_changed')
+            if series_after is not None and start <= series_after:
+                return _schedule_series(rule_id)
+
+            window = raw.get('registrationTimeSlot')
+            opening = _parse_iso_timestamp(window.get('begin')) if isinstance(window, dict) else None
+            closing = _parse_iso_timestamp(window.get('end')) if isinstance(window, dict) else None
+            if window is not None and (opening is None or closing is None or not opening < min(closing, start) or closing <= now):
+                return _schedule_series(rule_id, reason='offer_changed')
+            # Old dormant series have no occurrence watermark. Their previous
+            # successful run must predate the new provider opening.
+            if series_after is None and opens_at is None and last_intent and last_run_at is not None:
+                if opening is None or opening <= last_run_at:
+                    return _schedule_series(rule_id)
+            if opening is not None and opening > now:
+                return _schedule_series(rule_id, opens_at=opening)
+            if raw.get('status') != 1 and (opening is None or now >= opening + OPEN_GRACE_SECONDS):
+                return _schedule_series(rule_id, completed=start, reason='booking_unavailable')
+            if opening is not None and opening != opens_at:
+                _schedule_series(rule_id, opens_at=opening)
+                opens_at, retry_count = opening, 0
 
         if not target_begin:
             _update_rule_status(rule_id, status='failed', last_error='offer_changed')
@@ -305,9 +341,13 @@ async def _execute_rule(rule_id: str) -> str | None:
                         },
                     )
                     return 'scheduled'
+            if mode == 'series' and exc.code in ('booking_unavailable', 'offer_changed', 'reregistration_unavailable'):
+                return _schedule_series(rule_id, reason=exc.code)
             _update_rule_status(rule_id, status='failed', last_error=exc.code)
             return 'failed'
         except (UnisportReadError, OutboundUnavailable):
+            if mode == 'series':
+                return _schedule_series(rule_id, reason='read_failed')
             _update_rule_status(rule_id, status='failed', last_error='read_failed')
             return 'failed'
 
@@ -335,11 +375,7 @@ async def _execute_rule(rule_id: str) -> str | None:
             provider_status = str(result.get('provider_status') or '').lower()
             final = 'waiting_list' if ('wait' in provider_status or 'warteliste' in provider_status) else 'confirmed'
             if mode == 'series':
-                _update_rule_status(
-                    rule_id, status='scheduled', last_error='', last_intent=prepared['intent'],
-                    opens_at=None, keep_opens_at=False,
-                )
-                return 'scheduled'
+                return _schedule_series(rule_id, completed=start, receipt=prepared['intent'])
             _update_rule_status(rule_id, status=final, last_error='', last_intent=prepared['intent'])
             return final
         if phase == 'form':
@@ -412,11 +448,12 @@ async def run_due_rules() -> float:
     with auth.database() as db:
         _tables(db)
         due = db.execute(
-            "SELECT id FROM sport_autosign_rules WHERE status='scheduled' AND opens_at IS NOT NULL "
-            "AND ((next_attempt_at IS NULL AND opens_at <= ?) "
+            "SELECT id FROM sport_autosign_rules WHERE status='scheduled' "
+            "AND ((mode='series' AND opens_at IS NULL AND COALESCE(next_attempt_at, 0) <= ?) "
+            "OR (opens_at IS NOT NULL AND ((next_attempt_at IS NULL AND opens_at <= ?) "
             "OR (next_attempt_at IS NOT NULL AND next_attempt_at <= ?) "
-            "OR opens_at + ? <= ?)",
-            (now + 1.0, now, OPEN_GRACE_SECONDS, now),
+            "OR opens_at + ? <= ?))) ORDER BY opens_at IS NULL, opens_at",
+            (now, now, now, OPEN_GRACE_SECONDS, now),
         ).fetchall()
     semaphore = asyncio.Semaphore(settings.unisport_autosign_max_concurrent_rules)
 
@@ -438,9 +475,9 @@ async def run_due_rules() -> float:
     now = time.time()
     with auth.database() as db:
         next_due = db.execute(
-            "SELECT MIN(CASE WHEN next_attempt_at IS NOT NULL "
+            "SELECT MIN(CASE WHEN opens_at IS NULL THEN next_attempt_at WHEN next_attempt_at IS NOT NULL "
             "THEN MIN(next_attempt_at, opens_at + ?) ELSE opens_at END) "
-            "FROM sport_autosign_rules WHERE status='scheduled' AND opens_at IS NOT NULL",
+            "FROM sport_autosign_rules WHERE status='scheduled' AND (opens_at IS NOT NULL OR mode='series')",
             (OPEN_GRACE_SECONDS,),
         ).fetchone()[0]
     if next_due is not None:

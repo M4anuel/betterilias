@@ -183,6 +183,7 @@ async def test_execute_series_rule_rearms_for_next_week(monkeypatch):
     _, owner, scope, aff = _seed_account('e' * 43, 'sub-5', 'student@unibe.ch')
     past_opens = '2020-01-01T10:00:00+00:00'
     rule = autosign.upsert_rule(owner, scope, aff, offer_id=42, begin='', mode='series', opens=past_opens, title='Tennis')
+    assert rule['opens_at'] is None
 
     class FakeClient:
         registered = False
@@ -206,6 +207,49 @@ async def test_execute_series_rule_rearms_for_next_week(monkeypatch):
     assert await autosign.execute_rule(rule['id']) == 'scheduled'
     saved = autosign.list_rules(owner, scope, aff)[0]
     assert saved['status'] == 'scheduled' and saved['opens_at'] is None
+
+    # A provider still advertising the just-booked occurrence cannot trigger
+    # another booking. Then a newer authenticated window arms the same rule.
+    with auth.database() as db:
+        db.execute('UPDATE sport_autosign_rules SET next_attempt_at=0 WHERE id=?', (rule['id'],))
+    await autosign.run_due_rules()
+    assert autosign.list_rules(owner, scope, aff)[0]['opens_at'] is None
+
+    next_begin = '2028-12-08T18:00:00+01:00'
+    next_open = '2028-12-07T20:00:00+01:00'
+
+    async def next_offer(self, offer_id, locale):
+        return {**_offer_payload(), 'status': 2, 'offerNextDate': {'begin': next_begin},
+                'registrationTimeSlot': {'begin': next_open, 'end': next_begin}}
+
+    monkeypatch.setattr(FakeClient, 'offer', next_offer)
+    with auth.database() as db:
+        db.execute('UPDATE sport_autosign_rules SET next_attempt_at=0 WHERE id=?', (rule['id'],))
+    await autosign.run_due_rules()
+    assert autosign.list_rules(owner, scope, aff)[0]['opens_at'] == datetime.fromisoformat(next_open).timestamp()
+
+
+@pytest.mark.anyio
+async def test_dormant_series_waits_when_provider_window_is_stale(monkeypatch):
+    _, owner, scope, aff = _seed_account()
+    rule = autosign.upsert_rule(owner, scope, aff, offer_id=42, begin='', mode='series')
+    calls = []
+
+    class FakeClient:
+        def __init__(self, account): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        async def offer(self, offer_id, locale):
+            calls.append(offer_id)
+            return {**_offer_payload(), 'registrationTimeSlot': {'begin': OPENS, 'end': '2020-01-02T10:00:00Z'}}
+
+    monkeypatch.setattr(booking, 'UnisportClient', FakeClient)
+    await autosign.run_due_rules()
+    await autosign.run_due_rules()
+    saved = autosign.list_rules(owner, scope, aff)[0]
+    assert calls == [42]
+    assert saved['id'] == rule['id'] and saved['status'] == 'scheduled'
+    assert saved['opens_at'] is None and saved['last_error'] == 'offer_changed'
 
 
 @pytest.mark.anyio
