@@ -2,7 +2,7 @@
 // browser-sized text badge. Draw every device scale for crisp toolbar icons.
 globalThis.BetterIliasToolbar = (() => {
   const api = typeof browser !== 'undefined' ? browser : chrome;
-  const colors = { synced: '#0AACA5', unauthenticated: '#dc2626', checking: '#d97706', error: '#d97706' };
+  const colors = { synced: '#16a34a', switch_verified: '#eab308', unauthenticated: '#dc2626', checking: '#d97706', error: '#d97706' };
   let artwork, revision = 0;
   function canvas(size) {
     if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(size, size);
@@ -36,17 +36,23 @@ globalThis.BetterIliasToolbar = (() => {
     }
     return images;
   }
-  async function setStatus(status) {
-    const current = ++revision, action = api.action || api.browserAction;
+  async function setStatus(status, { legacyOnly = false } = {}) {
+    const action = api.action || api.browserAction;
     if (!action) return;
     try {
+      if (legacyOnly) {
+        const before = revision;
+        const { authMethod } = await api.storage.local.get(['authMethod']);
+        if (authMethod !== 'legacy' || before !== revision) return;
+      }
+      const current = ++revision;
       await action.setBadgeText({ text: '' });
       const imageData = await iconData(status);
       if (current === revision) {
         await action.setIcon({ imageData });
         if (current === revision && action.setTitle && globalThis.BetterIliasI18n) {
           const { t } = BetterIliasI18n;
-          const label = status === 'synced' ? t('Synchronisiert') : status === 'unauthenticated' ? t('Nicht angemeldet')
+          const label = status === 'synced' ? t('companion.ilias_verified') : status === 'switch_verified' ? t('companion.switch_verified') : status === 'unauthenticated' ? t('Nicht angemeldet')
             : status === 'checking' ? t('Prüfe...') : status === 'error' ? t('Nicht verifiziert') : '';
           await action.setTitle({ title: label ? `BetterIlias – ${label}` : 'BetterIlias Companion' });
         }

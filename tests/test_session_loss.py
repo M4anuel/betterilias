@@ -153,6 +153,9 @@ async def test_session_manager_verify_session_expired():
         or "expired" in msg.lower()
         or "abgelaufen" in msg.lower()
     )
+    assert (await manager.verify_session_detail())[2] == 'unverified'
+    mock_resp.status_code = 401
+    assert (await manager.verify_session_detail())[2] == 'expired'
 
 
 @pytest.mark.asyncio

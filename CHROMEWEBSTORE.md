@@ -1,6 +1,6 @@
 # BetterIlias Companion store notes
 
-Updated 2026-11-27. Companion 1.7.0 is a prototype source update; this document
+Updated 2026-12-07. Companion 1.7.3 is a source update; this document
 does not mean it has been submitted or approved in either browser store.
 
 ## Store listing
@@ -15,7 +15,9 @@ BetterIlias instance. See your name and affiliation choices while signed in,
 and a login button when the login expires. Open participant lists
 inside BetterIlias and search names or offers without leaving the dialog, using
 your existing official UniSport website login. The chosen instance must enable
-UniSport. Automatic login renewal is not included. The
+UniSport. The Companion shows whether ILIAS or only SWITCH is verified. It can
+reconnect an expired ILIAS session when SWITCH remains available for the same
+account. The
 companion does not read passwords or authentication codes entered in login forms.
 
 Category: Productivity. Primary language: English, with German translation.
@@ -83,6 +85,10 @@ Update the matching store disclosures before submission. No store upload or
 approval is implied by publishing source code.
 
 ## Version history
+
+- 1.7.3 (2026-12-07) shows green for verified ILIAS and yellow for verified
+  SWITCH. A confirmed expired ILIAS session can reconnect for the same account.
+  Chrome and Firefox screenshots need refreshing. No new permissions.
 
 - 1.4.0 (2026-11-26): Shared UniBE login, name and affiliation selection in the
   Companion; domain-only affiliation labels and expiry/rejection checks.

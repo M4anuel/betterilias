@@ -18,6 +18,7 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
 
 ## Unisport integration (in progress)
 
+- [x] Show separate verified SWITCH and ILIAS states in the Companion and renew a confirmed expired ILIAS session for the same account (1.18.5).
 - [x] Record private, correlated UniSport booking attempt timing, provider eligibility, and rejection codes (1.18.4).
 - [x] Recheck authenticated registration windows and reschedule recurring AutoSignIn rules after a booking or unavailable occurrence (1.18.3).
 - [x] Store UniSport preferences in account-scoped server state and load them on catalogue entry (1.18.1).

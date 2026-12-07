@@ -109,8 +109,8 @@ async function notifyTabs(frontendUrl, sessionId, manual = false) {
   }
 }
 
-function updateBadge(status) {
-  void BetterIliasToolbar.setStatus(status);
+function updateBadge(status, options) {
+  void BetterIliasToolbar.setStatus(status, options);
 }
 
 async function checkAndAutoSync(force = false) {
@@ -232,7 +232,7 @@ if (browserAPI.cookies && browserAPI.cookies.onChanged) {
       ++syncGeneration;
       if (isSyncing) syncPending = true;
       // Cookie changes invalidate the previous successful verification immediately.
-      updateBadge('checking');
+      updateBadge('checking', { legacyOnly: true });
       lastAttemptTime = 0;
       browserAPI.storage.local.set({ lastSyncSignature: null, lastSyncTime: 0 }).catch(() => {});
       scheduleSyncDebounced(2500);

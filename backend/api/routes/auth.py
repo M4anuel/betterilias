@@ -60,11 +60,12 @@ def claim_connection(payload: HandoffClaim, response: Response):
 
 
 @router.get('/status', response_model=AuthStatus)
-async def check_status(response: Response, manager=Depends(get_optional_session_manager)):
+async def check_status(response: Response, verification: bool = False, manager=Depends(get_optional_session_manager)):
     response.headers['Cache-Control'] = 'no-store'
     if manager is None:
-        return AuthStatus(authenticated=False, cookies_present=False)
-    result = await IliasClient(manager=manager).get_auth_status()
+        return AuthStatus(authenticated=False, cookies_present=False, verification='missing' if verification else None)
+    client = IliasClient(manager=manager)
+    result = await client.get_auth_status(verification=True) if verification else await client.get_auth_status()
     if result.authenticated:
         result.session_id = manager.session_id
         browser_cookie(response, manager.session_id)

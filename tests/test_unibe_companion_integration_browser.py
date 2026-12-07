@@ -63,6 +63,10 @@ def test_installed_companion_performs_shared_login_and_preserves_app_selection(t
         def do_GET(self):
             path=urlsplit(self.path).path
             if path.endswith('/availability'):self.reply({'enabled':True});return
+            if path == '/api/auth/status':
+                assert self.headers['X-Session-Id']=='p'*43
+                verification = connections.get('__verification__', 'verified')
+                self.reply({'authenticated': verification == 'verified', 'verification': verification});return
             if path.endswith('/connection'):
                 if connections.get('__delay_status__'):time.sleep(.8)
                 self.reply(connections.get(self.headers.get('X-Unisport-Session'),{'phase':'disconnected'}));return
@@ -95,9 +99,11 @@ def test_installed_companion_performs_shared_login_and_preserves_app_selection(t
                 connections[credential]={'phase':'connected','scope':'a'*64,'user_name':'Synthetic Student',
                     'affiliation':None,'affiliations':['private-member@unibe.ch','private-member@other.edu'],'expires_at':time.time()+600}
                 self.reply({'connected':True});return
-            if self.path.endswith('/ilias-connection'):
+            if urlsplit(self.path).path.endswith('/ilias-connection'):
                 assert self.headers['X-Session-Id']=='p'*43
                 assert self.headers['X-Unisport-Affiliation'] in ('private-member@unibe.ch','private-member@other.edu')
+                if self.path.endswith('?renew_only=true'):
+                    connections['__verification__'] = 'verified'
                 self.reply({'authenticated':True,'session_id':'p'*43,'user_name':'Synthetic Student','renewed':True});return
             self.send_error(404)
         def do_PUT(self):
@@ -169,6 +175,21 @@ def test_installed_companion_performs_shared_login_and_preserves_app_selection(t
                 assert login.locator('#login-btn').is_hidden()
                 assert login.locator('#confirm-switch').is_hidden()
                 assert login.locator('#affiliation').input_value()=='private-member@unibe.ch'
+                assert login.locator('#account-state').inner_text() == 'ILIAS verified'
+                connections['__verification__'] = 'unverified'
+                login.reload()
+                login.get_by_text('SWITCH verified · ILIAS unverified', exact=True).wait_for()
+                assert 'badge-warning' in login.locator('#account-state').get_attribute('class')
+                assert 'SWITCH verified' in worker.evaluate('chrome.action.getTitle({})')
+                assert not any(path.endswith('?renew_only=true') for path,_ in calls)
+                connections['__verification__'] = 'expired'
+                app.reload()
+                app.wait_for_function('()=>activations.some(e=>e.source==="unisport")',timeout=15000)
+                assert sum(path.endswith('?renew_only=true') for path,_ in calls) == 1
+                login.reload()
+                login.get_by_text('ILIAS verified', exact=True).wait_for()
+                assert 'badge-success' in login.locator('#account-state').get_attribute('class')
+                assert 'ILIAS verified' in worker.evaluate('chrome.action.getTitle({})')
                 app.evaluate("()=>{localStorage.setItem('betterilias_language','de');document.dispatchEvent(new CustomEvent('BETTERILIAS_LANGUAGE_CHANGED'));}")
                 login.wait_for_function("()=>document.documentElement.lang==='de'")
                 login.locator('#language').select_option('en')

@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 # ---------------------------------------------------------
 class AuthStatus(BaseModel):
     authenticated: bool
+    verification: Literal['missing', 'expired', 'unverified', 'verified'] | None = None
     client_id: Optional[str] = None
     cookies_present: bool = False
     message: Optional[str] = None

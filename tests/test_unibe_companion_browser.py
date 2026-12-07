@@ -59,6 +59,9 @@ def test_name_domains_explicit_selection_confirmation_and_resize(workflow_page,w
     page.set_viewport_size({'width':390 if width>=768 else 1280,'height':844})
     assert select.input_value()=='private-member@other.edu'
     page.set_viewport_size({'width':width,'height':height})
+    badge = page.locator('#account-state').bounding_box()
+    row = page.locator('.status-row').bounding_box()
+    assert badge['x'] + badge['width'] <= row['x'] + row['width'] + 1
     folder=ROOT/'scratch/unibe-companion-checks';folder.mkdir(parents=True,exist_ok=True)
     page.screenshot(path=str(folder/f'connected-{width}-{height}-{code}-{scheme}.png'),full_page=True)
     select.focus();page.keyboard.press('Tab');page.keyboard.press('Enter')

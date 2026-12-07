@@ -2539,6 +2539,8 @@
   "companion.saved": "Settings saved",
   "companion.unknown": "Not verified",
   "companion.signed_in": "Signed in",
+  "companion.ilias_verified": "ILIAS verified",
+  "companion.switch_verified": "SWITCH verified · ILIAS unverified",
   "companion.login": "Log in",
   "companion.logout": "Log out of ILIAS and BetterIlias",
   "companion.logged_out": "Signed out of ILIAS and BetterIlias.",

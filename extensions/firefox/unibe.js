@@ -27,7 +27,7 @@
       headers: { 'Content-Type': 'application/json', 'Accept-Language': config.settings.language || 'de',
         ...(value.credential ? { 'X-Unisport-Session': value.credential } : {}), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
-    }, 'connection', path === '/ilias-connection' ? 65000 : 20000); }
+    }, 'connection', path.startsWith('/ilias-connection') ? 65000 : 20000); }
     catch (_) { throw new Error('unreachable'); }
     const { response, data: result } = reply;
     if (!response.ok) { const error=new Error('connection');error.status=response.status;throw error; }
@@ -78,7 +78,7 @@
     const nominated = value.previousSession || value.sessionId;
     const confirmation = Boolean(candidate && nominated && nominated !== candidate.sessionId);
     return { ...result, usage_retention_days: availability.usage_retention_days,
-      ilias_connected: Boolean(value.sessionId) && value.scope === result.scope && value.affiliation === result.affiliation,
+      ilias_connected: false,
       confirmation,
       user_name: (candidate?.userName || result.user_name || (value.scope === result.scope ? value.userName : null) || null) };
   }
@@ -91,13 +91,15 @@
       } catch (_) { /* Reopening the app will use the stored explicit selection. */ }
     }
   }
-  async function connectIlias(config, value, current) {
+  async function connectIlias(config, value, current, renewOnly = false) {
     const nominated = value.previousSession || value.sessionId;
-    const result = await call(config, value, '/ilias-connection', 'POST', undefined, {
+    const path = renewOnly ? '/ilias-connection?renew_only=true' : '/ilias-connection';
+    const result = await call(config, value, path, 'POST', undefined, {
       'X-Unisport-Scope': current.scope, 'X-Unisport-Affiliation': current.affiliation,
       ...(nominated ? { 'X-Session-Id': nominated } : {}),
     });
     if (!result.authenticated || !valid(result.session_id)) throw new Error('connection');
+    if (renewOnly && (!result.renewed || result.session_id !== value.sessionId)) throw new Error('context');
     const candidate = { sessionId: result.session_id, userName: result.user_name, scope: current.scope, affiliation: current.affiliation };
     const confirmation = Boolean(nominated && nominated !== result.session_id && !result.renewed);
     value = { ...value, candidate };
@@ -107,12 +109,42 @@
   async function activateCandidate(config, value, current) {
     const candidate = validCandidate(value, current);
     if (!candidate) throw new Error('context');
-    value = { ...value, ...candidate, previousSession: candidate.sessionId, candidate: null, active: true, loggedOut: false };
+    value = { ...value, ...candidate, previousSession: candidate.sessionId, candidate: null, active: true, loggedOut: false, renewalAttempted: false };
     await save(config, value);
     await api.storage.local.set({ authMethod: 'unibe', logoutPaused: false });
     await notify(config, value);
     await globalThis.BetterIliasToolbar?.setStatus('synced');
     return value;
+  }
+  async function refreshIlias(config, value, current) {
+    const switchVerified = current.phase === 'connected' && !value.loggedOut;
+    await globalThis.BetterIliasToolbar?.setStatus(switchVerified ? 'switch_verified'
+      : ['pending', 'exchanging'].includes(current.phase) ? 'checking' : 'unauthenticated');
+    if (value.loggedOut || !value.active || !valid(value.sessionId) || value.candidate
+        || value.previousSession !== value.sessionId) return current;
+    if (switchVerified ? value.scope !== current.scope || value.affiliation !== current.affiliation
+      : current.phase !== 'disconnected') return current;
+
+    try {
+      const { response, data } = await globalThis.BetterIliasRequest(config.backend + '/api/auth/status?verification=true', {
+        credentials: 'omit', redirect: 'error', cache: 'no-store',
+        headers: { 'X-Session-Id': value.sessionId },
+      }, 'connection', 35000);
+      if (!response.ok) return current;
+      if (data?.authenticated === true) {
+        if (value.renewalAttempted) await save(config, { ...value, renewalAttempted: false });
+        await globalThis.BetterIliasToolbar?.setStatus('synced');
+        return { ...current, ilias_connected: true };
+      }
+      if (!switchVerified || data?.verification !== 'expired' || data.authenticated !== false || value.renewalAttempted) return current;
+      value = { ...value, renewalAttempted: true };
+      await save(config, value);
+      const renewed = await connectIlias(config, value, current, true);
+      await activateCandidate(config, renewed.value, current);
+      return { ...current, ilias_connected: true };
+    } catch (_) {
+      return current;
+    }
   }
   async function autoCompleteUnibe(config, value, current) {
     if (value.loggedOut || current.phase !== 'connected' || !current.scope || current.affiliation) return { value, status: current };
@@ -149,6 +181,10 @@
     let value = await record(config);
     if (message.type === 'UNIBE_PAGE_CONNECTION') {
       if (!await globalThis.BetterIliasUnisportPage(sender) || config.settings.authMethod === 'legacy' || !value.active) return {};
+      value = await context(config, value);
+      if (!value.active || value.loggedOut) return {};
+      try { await refreshIlias(config, value, await status(config, value)); }
+      catch (_) { await globalThis.BetterIliasToolbar?.setStatus('error'); }
       return { credential: value.credential, sessionId: value.sessionId };
     }
     const expected = api.runtime.getURL('popup.html');
@@ -198,6 +234,7 @@
       value = await context(config, value);
       if (value.loggedOut || message.state !== value.pendingState) return {};
       const current = await status(config, value);
+      if (current.phase === 'connected') await globalThis.BetterIliasToolbar?.setStatus('switch_verified');
       if (current.phase === 'connected' && !current.affiliation) {
         await autoCompleteUnibe(config, value, current);
       }
@@ -206,7 +243,9 @@
     if (sender.url?.split('?')[0] !== expected) throw new Error('sender');
     value = await context(config, value);
     if (message.type === 'UNIBE_STATUS') {
-      let result = await status(config, value);
+      let result;
+      try { result = await status(config, value); }
+      catch (error) { await globalThis.BetterIliasToolbar?.setStatus('error'); throw error; }
       if (result.phase === 'connected' && !result.affiliation && value.pendingState && value.autoAttemptedScope !== result.scope) {
         try {
           const auto = await autoCompleteUnibe(config, value, result);
@@ -217,8 +256,8 @@
           result = await status(config, value);
         }
       }
+      result = await refreshIlias(config, value, result);
       const autoError = Boolean(result.phase === 'connected' && result.scope && value.autoErrorScope === result.scope);
-      await globalThis.BetterIliasToolbar?.setStatus(result.phase === 'connected' ? 'synced' : result.phase === 'disconnected' ? 'unauthenticated' : 'checking');
       return { ...result, ...(autoError ? { auto_error: true } : {}) };
     }
     if (message.type === 'UNIBE_LOGIN' || message.type === 'UNIBE_OPEN_LOGIN') {
@@ -256,6 +295,7 @@
     if (message.type === 'UNIBE_DISCONNECT') {
       await call(config, value, '/connection', 'DELETE');
       await save(config, { ...value, candidate: null, pendingState: null, autoAttemptedScope: null, autoErrorScope: null });
+      await globalThis.BetterIliasToolbar?.setStatus('unauthenticated');
       return { phase: 'disconnected' };
     }
     if (message.type === 'UNIBE_OPEN_APP') {

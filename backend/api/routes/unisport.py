@@ -208,7 +208,7 @@ def unchanged(owner, state, data):
 @router.post('/ilias-connection')
 @audit('auth_sync')
 async def connect_ilias(owner: Owner, x_unisport_scope: Scope, x_unisport_affiliation: AffiliationHeader,
-        response: Response, x_session_id: Annotated[str | None, Header()] = None):
+        response: Response, x_session_id: Annotated[str | None, Header()] = None, *, renew_only: bool = False):
     state, data = private_account(owner, x_unisport_scope, x_unisport_affiliation)
     def validate():
         current = auth.record(owner)
@@ -220,6 +220,8 @@ async def connect_ilias(owner: Owner, x_unisport_scope: Scope, x_unisport_affili
     # Only an explicit capability may nominate the existing cache/session owner.
     previous = SessionManager(x_session_id) if x_session_id and re.fullmatch(r'[A-Za-z0-9_-]{1,256}', x_session_id) and x_session_id != 'default' else None
     snapshot = previous._read_data() if previous else {}
+    if renew_only and (not snapshot.get('cookies') or snapshot.get('metadata', {}).get('source') != 'unisport_id_token'):
+        raise connection_changed()
     try:
         async with asyncio.timeout(60):
             cookies, user, account_key = await unisport_ilias.exchange(account, owner, validate)
@@ -235,6 +237,8 @@ async def connect_ilias(owner: Owner, x_unisport_scope: Scope, x_unisport_affili
             same_ilias = bool(old_key and hmac.compare_digest(old_key, account_key))
             same_subject = bool(not old_key and old_usage_key and usage_key and hmac.compare_digest(old_usage_key, usage_key))
             renewed = bool(snapshot.get('cookies') and (same_ilias or same_subject))
+            if renew_only and not same_ilias:
+                raise connection_changed()
         # Serialize the final connection check against disconnect/replacement.
         # Reuse the capability only after proving the same unique ILIAS login.
         with auth.database() as db:

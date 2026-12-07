@@ -172,6 +172,27 @@ def test_same_account_reuses_capability_and_preserves_metadata(monkeypatch, lega
     assert len(list(settings.sessions_path.glob('*.json')))==1
 
 
+@pytest.mark.parametrize('same_account', [True, False])
+def test_automatic_renewal_cannot_create_or_switch_sessions(monkeypatch, same_account):
+    _, _, _, headers = connection()
+    old = SessionManager('existing-tenant')
+    old.save_cookies({'PHPSESSID': 'expired-cookie'}, metadata={
+        'source': 'unisport_id_token', 'ilias_account_key': KEY})
+
+    async def verified(*args):
+        return {'PHPSESSID': 'verified-cookie'}, 'Synthetic Student', KEY if same_account else 'b' * 64
+
+    monkeypatch.setattr(bridge, 'exchange', verified)
+    with TestClient(app) as client:
+        result = client.post('/api/auth/unibe/ilias-connection?renew_only=true',
+                             headers={**headers, 'X-Session-Id': old.session_id})
+    assert result.status_code == (200 if same_account else 409)
+    assert len(list(settings.sessions_path.glob('*.json'))) == 1
+    assert old.load_cookies() == {'PHPSESSID': 'verified-cookie' if same_account else 'expired-cookie'}
+    if same_account:
+        assert result.json()['session_id'] == old.session_id
+
+
 def test_same_account_switches_affiliation_without_replacement_warning(monkeypatch):
     owner,state,data,headers=connection()
     old=SessionManager('existing-tenant')

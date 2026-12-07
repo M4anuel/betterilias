@@ -290,12 +290,16 @@ class SessionManager:
         )
 
     async def verify_session(self) -> Tuple[bool, Optional[str]]:
+        verified, message, _ = await self.verify_session_detail()
+        return verified, message
+
+    async def verify_session_detail(self) -> Tuple[bool, Optional[str], str]:
         """
         Verify if the stored session is valid by pinging the Personal Desktop.
-        Returns (is_valid, user_or_message).
+        Returns authentication, the display message, and a machine-readable state.
         """
         if not self.has_cookies():
-            return False, t('Keine Sitzungs-Cookies gefunden. Bitte zuerst auf ilias.unibe.ch anmelden.')
+            return False, t('Keine Sitzungs-Cookies gefunden. Bitte zuerst auf ilias.unibe.ch anmelden.'), 'missing'
 
         test_url = f"{settings.ilias_base_url}/ilias.php?baseClass=ilPersonalDesktopGUI"
         async with self.get_http_client() as client:
@@ -306,16 +310,16 @@ class SessionManager:
                     logger.warning("Timeout pinging ilPersonalDesktopGUI, attempting lighter fallback...")
                     response = await client.get(f"{settings.ilias_base_url}/ilias.php", timeout=15.0)
                 if response.status_code in (401, 403):
-                    return False, t('HTTP {p0} Nicht autorisiert', p0=response.status_code)
+                    return False, t('HTTP {p0} Nicht autorisiert', p0=response.status_code), 'expired' if response.status_code == 401 else 'unverified'
                 if response.status_code >= 500:
                     raise OutboundUnavailable()
                 if response.status_code != 200:
-                    return False, t('Unerwarteter Server-Status {p0}', p0=response.status_code)
+                    return False, t('Unerwarteter Server-Status {p0}', p0=response.status_code), 'unverified'
 
                 # 1. Check if redirected to login page or switch edu-id
                 final_url = str(response.url).lower()
                 if any(token in final_url for token in _LOGIN_URL_TOKENS):
-                    return False, t('Sitzung abgelaufen oder Weiterleitung zum Login')
+                    return False, t('Sitzung abgelaufen oder Weiterleitung zum Login'), 'expired'
 
                 text_lower = response.text.lower()
                 soup = BeautifulSoup(response.text, "html.parser")
@@ -323,21 +327,14 @@ class SessionManager:
                 # "Kein Zugriffsrecht" notices. Prefer the actual user control.
                 identity = authenticated_control(response.text) if response.text.strip() else None
                 if identity is not None:
-                    return True, identity['name'] or self.load_metadata().get('user_name') or t('Angemeldet')
-                if (
-                    "cmd=force_login" in text_lower
-                    or "login.php?client_id=" in text_lower
-                    or "login.php?target=" in text_lower
-                    or "shib_login.php" in text_lower
-                ):
-                    return False, t('Sitzung abgelaufen: Login-Aufforderung erkannt')
+                    return True, identity['name'] or self.load_metadata().get('user_name') or t('Angemeldet'), 'verified'
 
                 # 2. Check for login forms or startup screen
                 if soup.find("input", {"name": "username"}) and soup.find("input", {"name": "password"}):
-                    return False, t('Sitzung abgelaufen: Login-Formular angezeigt')
+                    return False, t('Sitzung abgelaufen: Login-Formular angezeigt'), 'expired'
 
                 if soup.find(id="ilStartupSection") or soup.find(class_="ilStartupSection") or soup.find(id="ilStartupFrame"):
-                    return False, t('Sitzung abgelaufen: Startbildschirm angezeigt')
+                    return False, t('Sitzung abgelaufen: Startbildschirm angezeigt'), 'expired'
 
                 # 3. Check for positive indicators of an authenticated ILIAS session
                 # - User avatar / profile button
@@ -363,9 +360,17 @@ class SessionManager:
                 )
 
                 if user_elem or desktop_present:
-                    return True, user_name or t("Angemeldet")
+                    return True, user_name or t("Angemeldet"), 'verified'
 
                 # 4. If neither user avatar nor desktop is present, verify unauthorized reason
+                if (
+                    "cmd=force_login" in text_lower
+                    or "login.php?client_id=" in text_lower
+                    or "login.php?target=" in text_lower
+                    or "shib_login.php" in text_lower
+                ):
+                    return False, t('Sitzung abgelaufen: Login-Aufforderung erkannt'), 'unverified'
+
                 og_title = soup.find("meta", property="og:title")
                 og_title_content = og_title.get("content", "").lower() if og_title else ""
 
@@ -378,9 +383,9 @@ class SessionManager:
                     "you are not logged in",
                 ]
                 if "kein zugriffsrecht" in og_title_content or any(phrase in text_lower for phrase in unauth_phrases):
-                    return False, t('Sitzung auf ilias.unibe.ch ist abgelaufen oder nicht angemeldet. Bitte logge dich im Browser auf ilias.unibe.ch ein.')
+                    return False, t('Sitzung auf ilias.unibe.ch ist abgelaufen oder nicht angemeldet. Bitte logge dich im Browser auf ilias.unibe.ch ein.'), 'unverified'
 
-                return False, t('ILIAS Dashboard-Struktur konnte nicht verifiziert werden.')
+                return False, t('ILIAS Dashboard-Struktur konnte nicht verifiziert werden.'), 'unverified'
 
             except (OutboundUnavailable, OutboundTargetRejected, httpx.NetworkError, httpx.TimeoutException):
                 # Neither network failures nor cookie names prove authentication.
@@ -392,7 +397,7 @@ class SessionManager:
                 if isinstance(e, httpx.TimeoutException) or not err_msg:
                     err_msg = t('Zeitüberschreitung bei der Verbindung zu ilias.unibe.ch. Der Server antwortet verzögert.')
                 logger.error(f"Error verifying ILIAS session: {err_msg}")
-                return False, t('Verifizierung fehlgeschlagen: {p0}', p0=err_msg)
+                return False, t('Verifizierung fehlgeschlagen: {p0}', p0=err_msg), 'unverified'
 
     def get_user_key(self) -> Optional[str]:
         """Return the cached canonical user_key for this session, if known."""

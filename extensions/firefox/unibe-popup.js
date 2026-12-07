@@ -43,8 +43,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     byId('language').value = getLanguage();
     const connected = state.phase === 'connected', pending = ['pending','exchanging'].includes(state.phase);
     byId('account-heading').textContent = t(legacy() ? 'companion.legacy_title' : 'companion.switch');
-    byId('account-state').textContent = t(busy && state.phase === 'checking' ? 'Prüfe...' : unverified ? 'companion.unknown' : connected ? 'companion.signed_in' : pending ? 'unisport.waiting' : 'Nicht angemeldet');
-    byId('account-state').className = 'status-badge ' + (connected ? 'badge-success' : 'badge-warning');
+    const connectedLabel = t(legacy() ? 'companion.signed_in' : state.ilias_connected ? 'companion.ilias_verified' : 'companion.switch_verified');
+    byId('account-state').textContent = (connected || state.ilias_connected) && !unverified ? connectedLabel
+      : t(busy && state.phase === 'checking' ? 'Prüfe...' : unverified ? 'companion.unknown' : pending ? 'unisport.waiting' : 'Nicht angemeldet');
+    const verified = !unverified && (legacy() ? connected : state.ilias_connected);
+    byId('account-state').className = 'status-badge ' + (verified ? 'badge-success' : 'badge-warning');
     byId('account-name').textContent = !legacy() && connected ? state.user_name || '' : '';
     byId('login-btn').hidden = legacy() || connected || pending || state.phase === 'unsupported';
     byId('legacy-action').hidden = !legacy() || !['connected','disconnected'].includes(state.phase);

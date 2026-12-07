@@ -5,10 +5,11 @@ import { webcrypto } from 'node:crypto';
 import test from 'node:test';
 
 function harness(directory) {
-  const stored={serverUrl:'http://localhost:8000',frontendUrl:'http://localhost:5173'},listeners=[],calls=[],tabs=[],notified=[];
+  const stored={serverUrl:'http://localhost:8000',frontendUrl:'http://localhost:5173'},listeners=[],calls=[],tabs=[],notified=[],badge=[];
   let connected={phase:'connected',scope:'a'.repeat(64),affiliation:'private@unibe.ch',affiliations:['private@unibe.ch'],user_name:'Synthetic Student',expires_at:9999999999};
   let iliasResult={authenticated:true,session_id:'n'.repeat(43),user_name:'Synthetic Student',renewed:false};
   let iliasStatus=200;
+  let verification={authenticated:true,verification:'verified'};
   const api={storage:{local:{get:async keys=>typeof keys==='string'?{[keys]:stored[keys]}:Object.fromEntries(keys.map(k=>[k,stored[k]])),set:async values=>Object.assign(stored,values)}},
     runtime:{getURL:path=>'chrome-extension://synthetic/'+path,onMessage:{addListener:fn=>listeners.push(fn)},sendMessage:async msg=>notified.push({runtimeMessage:msg})},
     action:{openPopup:async()=>notified.push({popup:true})},
@@ -18,6 +19,7 @@ function harness(directory) {
     }}};
   const context=vm.createContext({chrome:api,crypto:webcrypto,TextEncoder,URL,AbortSignal,btoa,
     BetterIliasUnisportPage:async sender=>sender.frameId===0&&sender.url?.startsWith('http://localhost:5173/')?'http://localhost:8000':null,
+    BetterIliasToolbar:{setStatus:async value=>badge.push(value)},
     BetterIliasUnisportStart:async(...args)=>calls.push({bridge:args}),
     BetterIliasClearIliasCookies:async()=>calls.push({clearCookies:true}),
     BetterIliasClearAppCookies:async()=>calls.push({clearApp:true}),
@@ -31,22 +33,53 @@ function harness(directory) {
       if(url.endsWith('/start') && init.method==='POST') {
         return {ok:true,status:200,json:async()=>({state:'s'.repeat(43),authorization_url:'https://login.eduid.ch/idp/profile/oidc/authorize'})};
       }
-      if(url.endsWith('/ilias-connection') && iliasStatus!==200) {
+      if(url.includes('/ilias-connection') && iliasStatus!==200) {
         return {ok:false,status:iliasStatus,json:async()=>({authenticated:false,detail:'Failed'})};
       }
       let data=url.endsWith('/availability')?{enabled:true}:url.endsWith('/connection')?connected:
-        url.endsWith('/ilias-connection')?iliasResult:{};
+        url.includes('/ilias-connection')?iliasResult:url.endsWith('/auth/status?verification=true')?verification:{};
       return {ok:true,status:200,json:async()=>structuredClone(data)};
     }});
   vm.runInContext('globalThis.BetterIliasRequest=async(url,init)=>{const response=await fetch(url,init);return {response,data:await response.json()};};',context);
   vm.runInContext(fs.readFileSync(`extensions/${directory}/unibe.js`,'utf8'),context);
-  return {stored,calls,tabs,notified,context,setConnected:value=>{connected=value;},setIliasResult:(value,status=200)=>{iliasResult=value;iliasStatus=status;},
+  return {stored,calls,tabs,notified,badge,context,setConnected:value=>{connected=value;},setVerification:value=>{verification=value;},setIliasResult:(value,status=200)=>{iliasResult=value;iliasStatus=status;},
     message:(message,sender={url:api.runtime.getURL('popup.html'),tab:{id:99}})=>new Promise(resolve=>{
       if(!listeners[0](message,sender,resolve))resolve(undefined);
     })};
 }
 
 for(const directory of ['chrome','firefox']) {
+  test(`${directory}: green requires verified ILIAS and confirmed expiry renews only the same session`,async()=>{
+    const h=harness(directory);
+    assert.equal((await h.message({type:'UNIBE_STATUS'})).data.ilias_connected,false);
+    assert.equal(h.badge.at(-1),'switch_verified');
+    await h.message({type:'UNIBE_CONNECT',scope:'a'.repeat(64),affiliation:'private@unibe.ch'});
+    await h.message({type:'UNIBE_ACTIVATE'});
+    h.setVerification({authenticated:false,verification:'unverified'});
+    assert.equal((await h.message({type:'UNIBE_STATUS'})).data.ilias_connected,false);
+    assert.equal(h.badge.at(-1),'switch_verified');
+    assert.equal(h.calls.filter(c=>c.url?.includes('renew_only')).length,0);
+
+    h.setVerification({authenticated:false,verification:'expired'});
+    h.setIliasResult({authenticated:true,session_id:'n'.repeat(43),renewed:true});
+    const page={url:'http://localhost:5173/',frameId:0};
+    const restored=await h.message({type:'UNIBE_PAGE_CONNECTION'},page);
+    assert.equal(restored.data.sessionId,'n'.repeat(43));
+    assert.equal(h.badge.at(-1),'synced');
+    assert.equal(h.calls.find(c=>c.url?.includes('renew_only')).init.headers['X-Session-Id'],'n'.repeat(43));
+
+    h.setVerification({authenticated:true,verification:'verified'});
+    assert.equal((await h.message({type:'UNIBE_STATUS'})).data.ilias_connected,true);
+    assert.equal(h.badge.at(-1),'synced');
+    assert.equal(h.calls.filter(c=>c.url?.includes('renew_only')).length,1);
+
+    h.setVerification({authenticated:false,verification:'expired'});
+    h.setIliasResult({authenticated:false},409);
+    await h.message({type:'UNIBE_STATUS'});
+    await h.message({type:'UNIBE_STATUS'});
+    assert.equal(h.badge.at(-1),'switch_verified');
+    assert.equal(h.calls.filter(c=>c.url?.includes('renew_only')).length,2);
+  });
   test(`${directory}: shared login preserves full affiliation and requires account-switch activation`,async()=>{
     const h=harness(directory);h.tabs.push({id:1,url:'http://localhost:5173/'});
     const status=await h.message({type:'UNIBE_STATUS'});

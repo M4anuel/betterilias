@@ -92,5 +92,5 @@ async def affiliation(payload: unisport.Affiliation, owner: Owner, x_unisport_sc
 @router.post('/ilias-connection')
 async def connect_ilias(owner: Owner, x_unisport_scope: unisport.Scope,
         x_unisport_affiliation: unisport.AffiliationHeader, response: Response,
-        x_session_id: Annotated[str | None, Header()] = None):
-    return await unisport.connect_ilias(owner, x_unisport_scope, x_unisport_affiliation, response, x_session_id)
+        x_session_id: Annotated[str | None, Header()] = None, renew_only: bool = False):
+    return await unisport.connect_ilias(owner, x_unisport_scope, x_unisport_affiliation, response, x_session_id, renew_only=renew_only)

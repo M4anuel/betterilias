@@ -2539,6 +2539,8 @@
   "companion.saved": "Einstellungen gespeichert",
   "companion.unknown": "Nicht geprüft",
   "companion.signed_in": "Angemeldet",
+  "companion.ilias_verified": "ILIAS verifiziert",
+  "companion.switch_verified": "SWITCH verifiziert · ILIAS nicht verifiziert",
   "companion.login": "Anmelden",
   "companion.logout": "Bei ILIAS und BetterIlias abmelden",
   "companion.logged_out": "Bei ILIAS und BetterIlias abgemeldet.",

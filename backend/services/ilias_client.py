@@ -236,7 +236,7 @@ class IliasClient(ForumPageMixin, ForumMixin, AuthoringMixin, ManagementMixin):
                 t('Session expired or unauthorized detected for {p0}.', p0=requested_url)
             )
 
-    async def get_auth_status(self) -> AuthStatus:
+    async def get_auth_status(self, *, verification: bool = False) -> AuthStatus:
         """Check current authentication status."""
         has_cookies = self.session_manager.has_cookies()
         if not has_cookies:
@@ -244,10 +244,15 @@ class IliasClient(ForumPageMixin, ForumMixin, AuthoringMixin, ManagementMixin):
                 authenticated=False,
                 client_id=settings.ilias_client_id,
                 cookies_present=False,
+                verification='missing' if verification else None,
                 message=t('No cookies stored.'),
             )
 
-        is_valid, user_or_msg = await self.session_manager.verify_session()
+        state = None
+        if verification:
+            is_valid, user_or_msg, state = await self.session_manager.verify_session_detail()
+        else:
+            is_valid, user_or_msg = await self.session_manager.verify_session()
         user_key = None
         if is_valid:
             meta = self.session_manager.load_metadata()
@@ -265,6 +270,7 @@ class IliasClient(ForumPageMixin, ForumMixin, AuthoringMixin, ManagementMixin):
                     self.session_manager.save_metadata(updates)
         return AuthStatus(
             authenticated=is_valid,
+            verification=state,
             client_id=settings.ilias_client_id,
             cookies_present=True,
             user_name=user_or_msg if is_valid else None,
