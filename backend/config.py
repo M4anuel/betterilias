@@ -84,6 +84,7 @@ class Settings(BaseSettings):
     # Storage files and paths
     session_cookie_file: str = "session_cookies.json"
     sessions_dir: str = ".sessions"
+    users_dir: str = ".users"
     browser_profile_dir: str = ".browser_profile"
     logs_dir: str = "logs"
 
@@ -130,6 +131,13 @@ class Settings(BaseSettings):
     @property
     def sessions_path(self) -> Path:
         p = Path(self.sessions_dir)
+        if not p.is_absolute():
+            return BASE_DIR / p
+        return p
+
+    @property
+    def users_path(self) -> Path:
+        p = Path(self.users_dir)
         if not p.is_absolute():
             return BASE_DIR / p
         return p

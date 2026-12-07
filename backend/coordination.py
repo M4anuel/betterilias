@@ -153,20 +153,21 @@ def _database():
     return db
 
 
-def issue_handoff(session_id, ttl=60):
+def issue_handoff(session_id, ttl=60, unisport_owner=None):
     code = secrets.token_urlsafe(32)
+    payload = json.dumps({'session_id': session_id, 'unisport_owner': unisport_owner}) if unisport_owner else session_id
     db = _database()
     try:
         with db:
             db.execute('DELETE FROM handoffs WHERE expires <= ?', (time.time(),))
             db.execute('INSERT INTO handoffs VALUES (?, ?, ?)',
-                       (hashlib.sha256(code.encode()).hexdigest(), session_id, time.time() + ttl))
+                       (hashlib.sha256(code.encode()).hexdigest(), payload, time.time() + ttl))
     finally:
         db.close()
     return code
 
 
-def claim_handoff(code):
+def claim_handoff_details(code):
     db = _database()
     try:
         with db:
@@ -174,6 +175,20 @@ def claim_handoff(code):
             digest = hashlib.sha256(code.encode()).hexdigest()
             row = db.execute('SELECT session_id, expires FROM handoffs WHERE digest=?', (digest,)).fetchone()
             db.execute('DELETE FROM handoffs WHERE digest=?', (digest,))
-        return row[0] if row and row[1] > time.time() else None
+        if not row or row[1] <= time.time():
+            return None, None
+        raw = row[0]
+        if isinstance(raw, str) and raw.startswith('{'):
+            try:
+                parsed = json.loads(raw)
+                return parsed.get('session_id'), parsed.get('unisport_owner')
+            except ValueError:
+                pass
+        return raw, None
     finally:
         db.close()
+
+
+def claim_handoff(code):
+    session_id, _ = claim_handoff_details(code)
+    return session_id

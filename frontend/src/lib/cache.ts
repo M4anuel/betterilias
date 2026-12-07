@@ -23,6 +23,7 @@ import {
 import { getDefaultCourseIcon } from './courseIcons';
 import { getCurrentSemester } from './semesterUtils';
 import { t } from './i18n';
+import { emitCustomizationChanged } from './syncEvents';
 
 export type ContentSectionId =
   | 'folders'
@@ -170,6 +171,7 @@ export const cache = {
 
   setUnisportAutoSignInEnabled(enabled: boolean) {
     localStorage.setItem('betterilias_unisport_auto_sign_in', String(enabled));
+    emitCustomizationChanged('betterilias_unisport_auto_sign_in', String(enabled));
     window.dispatchEvent(new Event('betterilias-unisport-settings-changed'));
   },
 
@@ -184,7 +186,9 @@ export const cache = {
 
   setIliasSaverEnabled(enabled: boolean) {
     try {
-      localStorage.setItem(ILIAS_SAVER_ENABLED_KEY, enabled ? 'true' : 'false');
+      const val = enabled ? 'true' : 'false';
+      localStorage.setItem(ILIAS_SAVER_ENABLED_KEY, val);
+      emitCustomizationChanged(ILIAS_SAVER_ENABLED_KEY, val);
       window.dispatchEvent(new CustomEvent('betterilias-saver-changed', { detail: { enabled } }));
     } catch (e) {
       console.error('Failed to save ILIAS Saver setting', e);
@@ -206,7 +210,9 @@ export const cache = {
 
   setIliasSaverTtl(minutes: number) {
     try {
-      localStorage.setItem(ILIAS_SAVER_TTL_KEY, String(minutes));
+      const val = String(minutes);
+      localStorage.setItem(ILIAS_SAVER_TTL_KEY, val);
+      emitCustomizationChanged(ILIAS_SAVER_TTL_KEY, val);
       window.dispatchEvent(new CustomEvent('betterilias-saver-changed', { detail: { ttl: minutes } }));
     } catch (e) {
       console.error('Failed to save ILIAS Saver TTL', e);
@@ -291,7 +297,9 @@ export const cache = {
       } else {
         delete current[refId];
       }
-      localStorage.setItem(NICKNAMES_KEY, JSON.stringify(current));
+      const serialized = JSON.stringify(current);
+      localStorage.setItem(NICKNAMES_KEY, serialized);
+      emitCustomizationChanged(NICKNAMES_KEY, serialized);
     } catch (e) {
       console.error('Failed to save nickname', e);
     }
@@ -339,7 +347,9 @@ export const cache = {
       } else {
         delete current[refId];
       }
-      localStorage.setItem(COURSE_ICONS_KEY, JSON.stringify(current));
+      const serialized = JSON.stringify(current);
+      localStorage.setItem(COURSE_ICONS_KEY, serialized);
+      emitCustomizationChanged(COURSE_ICONS_KEY, serialized);
     } catch (e) {
       console.error('Failed to save course icon', e);
     }
@@ -379,8 +389,10 @@ export const cache = {
     try {
       if (semesterId) {
         localStorage.setItem(SEMESTER_START_KEY, semesterId);
+        emitCustomizationChanged(SEMESTER_START_KEY, semesterId);
       } else {
         localStorage.removeItem(SEMESTER_START_KEY);
+        emitCustomizationChanged(SEMESTER_START_KEY, null);
       }
     } catch (e) {
       console.error('Failed to save semester start preference', e);
@@ -407,6 +419,7 @@ export const cache = {
   setSemesterViewMode(mode: 'cards' | 'list') {
     try {
       localStorage.setItem('ilias_semester_view_mode', mode);
+      emitCustomizationChanged('ilias_semester_view_mode', mode);
     } catch (e) {
       console.error('Failed to save semester view mode', e);
     }
@@ -435,7 +448,9 @@ export const cache = {
 
   setContentSectionOrder(order: ContentSectionId[]) {
     try {
-      localStorage.setItem(CONTENT_SECTION_ORDER_KEY, JSON.stringify(order));
+      const serialized = JSON.stringify(order);
+      localStorage.setItem(CONTENT_SECTION_ORDER_KEY, serialized);
+      emitCustomizationChanged(CONTENT_SECTION_ORDER_KEY, serialized);
     } catch (e) {
       console.error('Failed to save content section order', e);
     }
@@ -453,7 +468,10 @@ export const cache = {
 
   setCourseBlocksCustomization(courseRefId: string, custom: CourseBlocksCustomization) {
     try {
-      localStorage.setItem(`ilias_course_blocks_order_${courseRefId}`, JSON.stringify(custom));
+      const key = `ilias_course_blocks_order_${courseRefId}`;
+      const serialized = JSON.stringify(custom);
+      localStorage.setItem(key, serialized);
+      emitCustomizationChanged(key, serialized);
     } catch (e) {
       console.error('Failed to save course blocks customization', e);
     }
@@ -461,7 +479,9 @@ export const cache = {
 
   clearCourseBlocksCustomization(courseRefId: string) {
     try {
-      localStorage.removeItem(`ilias_course_blocks_order_${courseRefId}`);
+      const key = `ilias_course_blocks_order_${courseRefId}`;
+      localStorage.removeItem(key);
+      emitCustomizationChanged(key, null);
     } catch (e) {
       console.error('Failed to clear course blocks customization', e);
     }
@@ -540,10 +560,14 @@ export const cache = {
 
   setSidebarOrder(semester: string, order: SidebarOrderItem[] | null) {
     try {
+      const key = `${SIDEBAR_ORDER_KEY}_${semester}`;
       if (order && order.length > 0) {
-        localStorage.setItem(`${SIDEBAR_ORDER_KEY}_${semester}`, JSON.stringify(order));
+        const serialized = JSON.stringify(order);
+        localStorage.setItem(key, serialized);
+        emitCustomizationChanged(key, serialized);
       } else {
-        localStorage.removeItem(`${SIDEBAR_ORDER_KEY}_${semester}`);
+        localStorage.removeItem(key);
+        emitCustomizationChanged(key, null);
       }
     } catch (e) {
       console.error('Failed to save sidebar order', e);
@@ -552,7 +576,9 @@ export const cache = {
 
   clearSidebarOrder(semester: string) {
     try {
-      localStorage.removeItem(`${SIDEBAR_ORDER_KEY}_${semester}`);
+      const key = `${SIDEBAR_ORDER_KEY}_${semester}`;
+      localStorage.removeItem(key);
+      emitCustomizationChanged(key, null);
     } catch (e) {
       console.error('Failed to clear sidebar order', e);
     }
@@ -583,11 +609,14 @@ export const cache = {
       const filtered = items.filter(item => valid.has(item));
       const key = semester ? `${HIDDEN_SIDEBAR_NAV_KEY}_${semester}` : HIDDEN_SIDEBAR_NAV_KEY;
       if (filtered.length > 0) {
-        localStorage.setItem(key, JSON.stringify(filtered));
-        localStorage.setItem(HIDDEN_SIDEBAR_NAV_KEY, JSON.stringify(filtered));
+        const serialized = JSON.stringify(filtered);
+        localStorage.setItem(key, serialized);
+        localStorage.setItem(HIDDEN_SIDEBAR_NAV_KEY, serialized);
+        emitCustomizationChanged(key, serialized);
       } else {
         localStorage.removeItem(key);
         localStorage.removeItem(HIDDEN_SIDEBAR_NAV_KEY);
+        emitCustomizationChanged(key, null);
       }
     } catch (e) {
       console.error('Failed to save hidden sidebar nav items', e);

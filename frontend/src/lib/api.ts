@@ -45,7 +45,7 @@ import { navigationGuard } from './navigationGuard';
 import { considerDiagnosticResponse, clientDiagnostic } from './diagnosticReports';
 
 
-const API_BASE = '/api';
+export const API_BASE = '/api';
 document.addEventListener('BETTERILIAS_LOGGED_OUT', () => {
   cache.invalidateSessionRequests();cache.clearSessionContent();
   clearUnisportPrivate();
@@ -275,7 +275,14 @@ export const api = {
     }).finally(() => navigationGuard.decrementPending());
   },
   async prepareMobileSession(): Promise<{ handoff_token: string; expires_in: number }> {
-    const res = await sessionFetch(`${API_BASE}/auth/mobile-session`, { method: 'POST', cache: 'no-store' });
+    const headers: Record<string, string> = {};
+    try {
+      const unisportCred = localStorage.getItem('betterilias_unisport_session');
+      if (unisportCred && /^[A-Za-z0-9_-]{43}$/.test(unisportCred)) {
+        headers['X-Unisport-Session'] = unisportCred;
+      }
+    } catch { /* Storage is optional. */ }
+    const res = await sessionFetch(`${API_BASE}/auth/mobile-session`, { method: 'POST', headers, cache: 'no-store' });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(apiError(err) || t("Die mobile Verbindung konnte nicht vorbereitet werden"));

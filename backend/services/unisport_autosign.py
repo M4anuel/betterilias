@@ -109,8 +109,8 @@ def list_rules(owner: str, scope: str, affiliation: str) -> list[dict]:
         _tables(db)
         rows = db.execute(
             f'SELECT {_PUBLIC_COLS} FROM sport_autosign_rules '
-            'WHERE owner=? AND scope=? AND affiliation=? ORDER BY created_at DESC',
-            (owner, scope, affiliation),
+            'WHERE scope=? AND affiliation=? ORDER BY created_at DESC',
+            (scope, affiliation),
         ).fetchall()
     return [_project_rule(row) for row in rows]
 
@@ -143,15 +143,15 @@ def upsert_rule(
         _tables(db)
         existing = db.execute(
             'SELECT id FROM sport_autosign_rules '
-            'WHERE owner=? AND scope=? AND affiliation=? AND offer_id=? AND begin=? AND mode=?',
-            (owner, scope, affiliation, offer_id, clean_begin, mode),
+            'WHERE scope=? AND affiliation=? AND offer_id=? AND begin=? AND mode=?',
+            (scope, affiliation, offer_id, clean_begin, mode),
         ).fetchone()
         rule_id = existing[0] if existing else secrets.token_urlsafe(18)
         if existing:
             db.execute(
-                'UPDATE sport_autosign_rules SET opens_at=?, locale=?, title=?, status=?, '
+                'UPDATE sport_autosign_rules SET owner=?, opens_at=?, locale=?, title=?, status=?, '
                 'last_error=?, retry_count=0, next_attempt_at=NULL, updated_at=? WHERE id=?',
-                (opens_at, locale, clean_title, 'scheduled', '', now, rule_id),
+                (owner, opens_at, locale, clean_title, 'scheduled', '', now, rule_id),
             )
         else:
             db.execute(
@@ -186,13 +186,13 @@ def delete_rule(
             clean_begin = begin.strip() if mode == 'once' else ''
             return db.execute(
                 'DELETE FROM sport_autosign_rules '
-                'WHERE owner=? AND scope=? AND affiliation=? AND offer_id=? AND begin=? AND mode=?',
-                (owner, scope, affiliation, offer_id, clean_begin, mode),
+                'WHERE scope=? AND affiliation=? AND offer_id=? AND begin=? AND mode=?',
+                (scope, affiliation, offer_id, clean_begin, mode),
             ).rowcount
         return db.execute(
             'DELETE FROM sport_autosign_rules '
-            'WHERE owner=? AND scope=? AND affiliation=? AND offer_id=? AND (begin=? OR mode=?)',
-            (owner, scope, affiliation, offer_id, begin.strip(), 'series'),
+            'WHERE scope=? AND affiliation=? AND offer_id=? AND (begin=? OR mode=?)',
+            (scope, affiliation, offer_id, begin.strip(), 'series'),
         ).rowcount
 
 
@@ -268,7 +268,7 @@ async def _execute_rule(rule_id: str) -> str | None:
             _update_rule_status(rule_id, status='auth_expired', last_error='connection_required')
             return 'auth_expired'
         state, data = current
-        if auth.digest(state + ':' + data['subject']) != scope:
+        if scope not in (auth.digest(state + ':' + data['subject']), auth.digest('subject:' + data['subject'])):
             _update_rule_status(rule_id, status='auth_expired', last_error='connection_changed')
             return 'auth_expired'
 

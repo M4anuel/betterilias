@@ -1,4 +1,5 @@
 import { t, useLanguage, assignmentStatusText } from '../lib/i18n';
+import { emitCustomizationChanged } from '../lib/syncEvents';
 import { alertDialog, confirmDialog } from '../lib/dialog';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
@@ -174,6 +175,7 @@ export const ExerciseModal: React.FC<ExerciseModalProps> = ({
     const next = !showOptionalColumns;
     setShowOptionalColumns(next);
     localStorage.setItem('ilias_ta_show_extra_cols', String(next));
+    emitCustomizationChanged('ilias_ta_show_extra_cols', String(next));
   };
 
   // Local Edits change handlers

@@ -18,6 +18,7 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
 
 ## Unisport integration (in progress)
 
+- [x] Store UniSport preferences in account-scoped server state and load them on catalogue entry (1.18.1).
 - [x] Add privacy-preserving outbound traffic trend charts to the admin dashboard (1.17.0).
 - [x] Configure the per-worker AutoSignIn concurrency limit through typed settings and `.env` (1.16.0).
 - [x] Apply persisted AutoSignIn opening retry delays of 0.5, 1, 3, 5, 10 and 30 seconds (1.15.10).

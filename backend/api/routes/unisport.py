@@ -340,14 +340,14 @@ class AutosignRequest(BaseModel):
 @router.get('/autosign')
 def list_autosign(owner: Owner, x_unisport_scope: Scope, x_unisport_affiliation: AffiliationHeader):
     state, data = private_account(owner, x_unisport_scope, x_unisport_affiliation)
-    scope = auth.digest(state + ':' + data['subject'])
+    scope = auth.digest('subject:' + data['subject'])
     return {'items': autosign.list_rules(owner, scope, data['affiliation'])}
 
 
 @router.post('/autosign')
 def upsert_autosign(payload: AutosignRequest, owner: Owner, x_unisport_scope: Scope, x_unisport_affiliation: AffiliationHeader):
     state, data = private_account(owner, x_unisport_scope, x_unisport_affiliation)
-    scope = auth.digest(state + ':' + data['subject'])
+    scope = auth.digest('subject:' + data['subject'])
     try:
         rule = autosign.upsert_rule(
             owner, scope, data['affiliation'],
@@ -365,7 +365,7 @@ def delete_autosign(
     offer_id: int, begin: str = '', mode: str | None = None,
 ):
     state, data = private_account(owner, x_unisport_scope, x_unisport_affiliation)
-    scope = auth.digest(state + ':' + data['subject'])
+    scope = auth.digest('subject:' + data['subject'])
     deleted = autosign.delete_rule(
         owner, scope, data['affiliation'],
         offer_id=offer_id, begin=begin, mode=mode,

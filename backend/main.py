@@ -21,6 +21,7 @@ from backend.outbound_targets import OutboundTargetRejected
 from backend.observability import DiagnosticMiddleware, configure_logging, emit, shutdown
 from backend.api.routes import admin
 from backend.api.routes import diagnostics
+from backend.api.routes import user_state
 from backend.diagnostic_reports import ReportMiddleware, problem
 from backend.diagnostic_metadata import APP_VERSION, register_routes
 from backend import activity
@@ -234,6 +235,8 @@ app.include_router(calendar.router, prefix="/api")
 app.include_router(system.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
 app.include_router(diagnostics.router, prefix="/api")
+app.include_router(diagnostics.router, prefix="/api")
+app.include_router(user_state.router, prefix="/api")
 app.include_router(feature_requests.router, prefix="/api")
 app.include_router(feature_requests.admin_router, prefix="/api")
 
