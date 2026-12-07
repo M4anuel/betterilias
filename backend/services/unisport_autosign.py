@@ -14,6 +14,7 @@ import time
 
 from backend.config import settings
 from backend.coordination import SharedLock
+from backend.observability import emit, unisport_attempt
 from backend.outbound_budget import OutboundUnavailable
 from backend.services import unisport_auth as auth
 from backend.services import unisport_booking as booking
@@ -329,17 +330,7 @@ async def _execute_rule(rule_id: str) -> str | None:
             if exc.code == 'booking_unavailable' and opens_at is not None and time.time() < opens_at + OPEN_GRACE_SECONDS:
                 delay = _schedule_open_retry(rule_id, retry_count)
                 if delay is not None:
-                    logger.info(
-                        'UniSport AutoSignIn will retry during the opening grace period',
-                        extra={
-                            'autosign_event': 'opening_retry_scheduled',
-                            'autosign_rule_id': rule_id,
-                            'autosign_offer_id': offer_id,
-                            'autosign_error': exc.code,
-                            'autosign_retry_number': retry_count + 1,
-                            'autosign_retry_delay_seconds': delay,
-                        },
-                    )
+                    emit('unisport.retry_scheduled', reason=exc.code, scheduled_at=time.time() + delay)
                     return 'scheduled'
             if mode == 'series' and exc.code in ('booking_unavailable', 'offer_changed', 'reregistration_unavailable'):
                 return _schedule_series(rule_id, reason=exc.code)
@@ -401,45 +392,25 @@ async def execute_rule(rule_id: str) -> str | None:
     with auth.database() as db:
         _tables(db)
         row = db.execute(
-            'SELECT offer_id, mode FROM sport_autosign_rules WHERE id=?', (rule_id,),
+            'SELECT offer_id, opens_at FROM sport_autosign_rules WHERE id=?', (rule_id,),
         ).fetchone()
     if not row:
         return None
 
-    offer_id, mode = row
+    offer_id, opens_at = row
     started = time.monotonic()
-    try:
-        result = await _execute_rule(rule_id)
-    except Exception:
-        logger.exception(
-            'UniSport AutoSignIn attempt raised an unexpected error',
-            extra={
-                'autosign_event': 'attempt_error',
-                'autosign_rule_id': rule_id,
-                'autosign_offer_id': offer_id,
-                'autosign_mode': mode,
-                'autosign_duration_ms': round((time.monotonic() - started) * 1000),
-            },
-        )
-        raise
-
-    with auth.database() as db:
-        row = db.execute(
-            'SELECT last_error FROM sport_autosign_rules WHERE id=?', (rule_id,),
-        ).fetchone()
-    logger.info(
-        'UniSport AutoSignIn attempt finished',
-        extra={
-            'autosign_event': 'attempt_finished',
-            'autosign_rule_id': rule_id,
-            'autosign_offer_id': offer_id,
-            'autosign_mode': mode,
-            'autosign_result': result or 'missing',
-            'autosign_error': row[0] if row else '',
-            'autosign_duration_ms': round((time.monotonic() - started) * 1000),
-        },
-    )
-    return result
+    with unisport_attempt(offer_id, 'unisport_autosign', scheduled_at=opens_at):
+        try:
+            result = await _execute_rule(rule_id)
+        except Exception:
+            emit('unisport.attempt_finished', outcome='failed', reason='unknown_exception',
+                 duration_ms=(time.monotonic() - started) * 1000)
+            raise
+        with auth.database() as db:
+            row = db.execute('SELECT last_error FROM sport_autosign_rules WHERE id=?', (rule_id,)).fetchone()
+        emit('unisport.attempt_finished', outcome='failed' if result == 'failed' else 'returned',
+             reason=row[0] if row else None, duration_ms=(time.monotonic() - started) * 1000)
+        return result
 
 
 async def run_due_rules() -> float:

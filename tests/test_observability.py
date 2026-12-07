@@ -72,6 +72,51 @@ def test_security_and_unsupported_formats_are_distinct_without_urls(store):
 
 
 @pytest.mark.asyncio
+async def test_unisport_diagnostics_record_dispatch_and_rejection_without_payload(store):
+    from pydantic import SecretStr
+    from backend.api.routes.unisport import booking_failed
+    from backend.services.unisport_booking import BookingError
+    from backend.services.unisport_client import UnisportAccount, UnisportClient
+
+    class Permit:
+        async def close(self):
+            pass
+
+    class Budget:
+        async def acquire(self, identity):
+            store.flush()
+            assert not any(row['code'] == 'unisport.first_outbound' for row in store.read())
+            return Permit()
+
+    def respond(request):
+        return httpx.Response(200, json={'id': 28583, 'status': 6, 'title': SECRET, 'outage': SECRET,
+            'offerNextDate': {'begin': '2026-12-08T12:30:00+01:00'},
+            'registrationTimeSlot': {'begin': '2026-12-07T14:30:00+01:00', 'end': SECRET}})
+
+    account = UnisportAccount(SECRET, SecretStr(SECRET), SECRET)
+    with obs.unisport_attempt(28583, 'unisport_booking', scheduled_at=1796650200):
+        async with UnisportClient(account, budget=Budget(), transport=httpx.MockTransport(respond)) as client:
+            await client.offer(28583)
+        response = booking_failed(BookingError('booking_unavailable'))
+    assert response.status_code == 409
+    store.flush()
+    rows = store.read()
+    events = {row['code']: row for row in rows}
+    assert len({row['operation_id'] for row in rows}) == 1
+    assert all(row['offer_id'] == 28583 and row['operation'] == 'unisport_booking' for row in rows)
+    assert events['unisport.attempt_started']['scheduled_at'] == 1796650200
+    assert events['unisport.first_outbound']['method'] == 'GET'
+    assert events['unisport.attempt_started']['timestamp'] <= events['unisport.first_outbound']['timestamp']
+    assert events['unisport.offer_checked']['provider_status'] == 6
+    assert events['unisport.offer_checked']['opens_at'] == 1796650200
+    assert events['unisport.offer_checked']['outage'] is True
+    assert 'closes_at' not in events['unisport.offer_checked']
+    assert events['unisport.booking_rejected']['reason'] == 'booking_unavailable'
+    assert SECRET not in json.dumps(rows)
+    assert SECRET.encode() not in store.path.read_bytes()
+
+
+@pytest.mark.asyncio
 async def test_native_dispatch_failure_is_uncertain_and_nested_audits_correlate(store):
     from backend.outbound_http import BudgetTransport
 

@@ -58,6 +58,22 @@ collector increments `console_errors` without stopping database logging. A
 blocking collector can stall the shared writer and eventually fill its bounded
 queue; monitor queue depth, last-write time and dropped counts.
 
+### UniSport booking attempts
+
+Filter private events by the `unisport.` code prefix and correlate them by the
+random `operation_id`. The events include the public app offer ID, attempt time,
+scheduled opening when known, first outbound handoff, and booking POST handoff.
+Handoff timestamps mark when BetterIlias invokes the HTTP client after acquiring
+its outbound permit. They do not measure arrival at UniBE. An attempt rejected
+before dispatch has no handoff event.
+
+Authenticated offer checks record only the numeric provider status, parsed UTC
+occurrence and registration timestamps, and whether an outage is present.
+Rejections record an allowlisted error code. The store does not retain provider
+response bodies, registration answers, rule IDs, account or affiliation data,
+or credentials. These events start at deployment and follow the existing queue
+and retention limits.
+
 ## Actionable code context
 
 `backend/diagnostic_metadata.py` snapshots the trusted deployed backend source

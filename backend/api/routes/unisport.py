@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, SecretStr
 
 from backend.config import settings
 from backend.i18n import t, current_language
-from backend.observability import audit
+from backend.observability import audit, emit, unisport_attempt
 from backend.services import unisport_auth as auth
 from backend.services import unisport_catalogue as public
 from backend.services import unisport_booking as booking
@@ -83,6 +83,7 @@ Intent = Annotated[str, Path(pattern=r'^[A-Za-z0-9_-]{43}$')]
 
 def booking_failed(error):
     if isinstance(error, booking.BookingError):
+        emit('unisport.booking_rejected', operation='unisport_booking', status=409, reason=error.code)
         if error.code == 'connection_changed':
             return connection_changed()
         messages = {
@@ -100,10 +101,11 @@ def booking_failed(error):
 @router.post('/offers/{offer_id}/booking')
 async def prepare_booking(owner: Owner, offer_id: Annotated[int, Path(gt=0)], payload: BookingPreparation, x_unisport_scope: Scope, x_unisport_affiliation: AffiliationHeader):
     state, data = private_account(owner, x_unisport_scope, x_unisport_affiliation)
-    try:
-        return await booking.prepare(owner, state, data, offer_id, payload.begin, payload.kind, locale())
-    except (booking.BookingError, UnisportReadError, OutboundUnavailable, CoordinationBusy) as error:
-        raise booking_failed(error) from None
+    with unisport_attempt(offer_id, 'unisport_booking'):
+        try:
+            return await booking.prepare(owner, state, data, offer_id, payload.begin, payload.kind, locale())
+        except (booking.BookingError, UnisportReadError, OutboundUnavailable, CoordinationBusy) as error:
+            raise booking_failed(error) from None
 
 
 @router.get('/bookings/{intent}')

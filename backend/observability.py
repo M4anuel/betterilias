@@ -43,6 +43,10 @@ EVENTS = {
     'submission.listing_incomplete': 'compatibility',
     'runtime.warning': 'operational', 'runtime.error': 'operational',
     'worker.started': 'operational', 'worker.stopped': 'operational',
+    'unisport.attempt_started': 'operational', 'unisport.first_outbound': 'operational',
+    'unisport.offer_checked': 'operational', 'unisport.attempt_finished': 'operational',
+    'unisport.booking_rejected': 'operational', 'unisport.booking_dispatch': 'operational',
+    'unisport.retry_scheduled': 'operational',
 }
 OPERATIONS = frozenset('grade allocation feedback_upload feedback_delete feedback_import '
     'submission_upload submission_delete team_create team_add team_remove team_delete '
@@ -53,7 +57,10 @@ OPERATIONS = frozenset('grade allocation feedback_upload feedback_delete feedbac
     'calendar_ignore calendar_import calendar_token_rotate calendar_token_revoke '
     'user_customizations_update user_unisport_preferences_put '
     'user_autologin_save user_autologin_delete '
-    'auth_sync auth_logout auth_claim auth_handoff'.split())
+    'auth_sync auth_logout auth_claim auth_handoff unisport_autosign unisport_booking'.split())
+UNISPORT_REASONS = frozenset(('booking_unavailable', 'booking_uncertain', 'booking_rejected',
+    'connection_changed', 'connection_required', 'intent_expired', 'intent_missing', 'invalid_answers',
+    'offer_changed', 'reregistration_unavailable', 'unsupported_form', 'manual_required', 'read_failed'))
 OUTCOMES = frozenset(('started', 'returned', 'partial', 'rejected', 'uncertain', 'failed'))
 METHODS = frozenset(('GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'))
 COMPONENTS = frozenset(('auth', 'calendar', 'scraper', 'outbound', 'server', 'application'))
@@ -66,6 +73,7 @@ _request = ContextVar('diagnostic_request', default=None)
 _operation = ContextVar('diagnostic_operation', default=None)
 _dispatch = ContextVar('diagnostic_dispatch', default=None)
 _scope = ContextVar('diagnostic_scope', default=None)
+_unisport = ContextVar('diagnostic_unisport', default=None)
 _store = None
 _store_lock = threading.Lock()
 
@@ -224,7 +232,8 @@ def get_store():
 
 
 def emit(code, *, status=None, duration_ms=None, method=None, operation=None, outcome=None, component=None,
-         parser=None, reason=None, error=None, source=None):
+         parser=None, reason=None, error=None, source=None, provider_status=None,
+         occurrence_at=None, opens_at=None, closes_at=None, outage=None, scheduled_at=None):
     """No arbitrary fields or text. Exceptions are reduced to trusted code metadata."""
     if code not in EVENTS:
         raise ValueError('Unknown diagnostic event code')
@@ -253,6 +262,25 @@ def emit(code, *, status=None, duration_ms=None, method=None, operation=None, ou
         event['request_id'] = _request.get()
     if _operation.get():
         event['operation_id'] = _operation.get()
+    if code.startswith('unisport.'):
+        attempt = _unisport.get()
+        if attempt:
+            offer_id = attempt['offer_id']
+            if type(offer_id) is int and 0 < offer_id < 2**63:
+                event['offer_id'] = offer_id
+            operation = attempt['operation']
+        if isinstance(reason, str) and reason in UNISPORT_REASONS:
+            event['reason'] = reason
+        if code in ('unisport.attempt_started', 'unisport.retry_scheduled') and type(scheduled_at) in (int, float) and 0 < scheduled_at < 7258118400:
+            event['scheduled_at'] = scheduled_at
+        if code == 'unisport.offer_checked':
+            if type(provider_status) is int and 0 <= provider_status <= 10:
+                event['provider_status'] = provider_status
+            for key, value in [('occurrence_at', occurrence_at), ('opens_at', opens_at), ('closes_at', closes_at)]:
+                if type(value) in (int, float) and 0 < value < 7258118400:
+                    event[key] = value
+            if type(outage) is bool:
+                event['outage'] = outage
     if type(status) is int and 100 <= status <= 599:
         event['status'] = status
     if type(duration_ms) in (int, float) and 0 <= duration_ms <= 86400000:
@@ -273,6 +301,48 @@ def emit(code, *, status=None, duration_ms=None, method=None, operation=None, ou
     except (OSError, RuntimeError):
         # Telemetry must not turn a completed native mutation into an API error.
         pass
+
+
+@contextmanager
+def unisport_attempt(offer_id: int, operation: str, *, scheduled_at: float | None = None):
+    attempt = _unisport.set({'offer_id': offer_id, 'operation': operation, 'sent': False})
+    correlation = _operation.set(secrets.token_hex(16))
+    try:
+        emit('unisport.attempt_started', scheduled_at=scheduled_at)
+        yield
+    finally:
+        _operation.reset(correlation)
+        _unisport.reset(attempt)
+
+
+def unisport_outbound(method: str):
+    attempt = _unisport.get()
+    if attempt and not attempt['sent']:
+        attempt['sent'] = True
+        emit('unisport.first_outbound', method=method)
+    if attempt and method == 'POST':
+        emit('unisport.booking_dispatch', method=method)
+
+
+def unisport_offer_checked(offer_id: int, offer: dict):
+    attempt = _unisport.get()
+    if not attempt or attempt['offer_id'] != offer_id or offer.get('id') != offer_id:
+        return
+
+    def stamp(container, key):
+        value = container.get(key) if isinstance(container, dict) else None
+        if not isinstance(value, str) or len(value) > 40:
+            return None
+        try:
+            date = datetime.fromisoformat(value)
+            return date.timestamp() if date.tzinfo else None
+        except (ValueError, OverflowError, OSError):
+            return None
+
+    window = offer.get('registrationTimeSlot')
+    emit('unisport.offer_checked', provider_status=offer.get('status'),
+         occurrence_at=stamp(offer.get('offerNextDate'), 'begin'), opens_at=stamp(window, 'begin'),
+         closes_at=stamp(window, 'end'), outage=bool(offer.get('outage')))
 
 
 def mark_dispatch():

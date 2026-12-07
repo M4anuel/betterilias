@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import httpx
 from pydantic import SecretStr
 
+from backend.observability import unisport_offer_checked, unisport_outbound
 from backend.outbound_budget import OutboundBudget
 from backend.outbound_network import EgressTransport
 from backend.outbound_targets import TargetPolicy
@@ -85,6 +86,7 @@ class UnisportClient:
             self.client.cookies.clear()
             if before_dispatch:
                 before_dispatch()
+            unisport_outbound(method)
             async with self.client.stream(method, BASE + path, params={**(params or {}), 'locale': locale},
                     headers=headers, **({'json': body} if body is not None else {})) as response:
                 if response.status_code in (401, 403):
@@ -128,6 +130,8 @@ class UnisportClient:
         data = await self._read(f'/sports/offers/getOffer/{offer_id}', locale, public=public)
         if not isinstance(data, dict):
             raise UnisportReadError('invalid_response')
+        if not public:
+            unisport_offer_checked(offer_id, data)
         return data
 
     async def applications(self, locale='de'):
