@@ -387,6 +387,8 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
 
 ## Teaching-assistant work distribution
 
+- [ ] For teaching assistants in the all-assignments view, add a direct button on each assignment/exercise to jump straight to its correction view (switching to the Submissions & Grades tab and auto-selecting that assignment).
+
 - [x] Prevent submission action parsing from borrowing a later participant's
   download URL across feedback/modal handlers; reproduce incorrect submitted
   counts and downloads with German/English ILIAS and app language combinations.
