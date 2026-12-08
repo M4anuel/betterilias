@@ -16,6 +16,11 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
   code-supported risks and optional engineering work. Prioritise tenant
   isolation, revocation, identifier validation and verified grading outcomes.
 
+## Sidebar and navigation
+
+- [ ] Add subtle animations for pin/unpin icons in the sidebar and content views (respecting reduced-motion preferences).
+- [ ] Support sidebar sections with customisable colours/backgrounds. When creating a new section, spawn it in view and/or scroll/jump to its position so it is immediately visible, and consider a minimal/compact view on the left to make drag-and-drop reordering easier.
+
 ## Unisport integration (in progress)
 
 - [x] Show separate verified SWITCH and ILIAS states in the Companion and renew a confirmed expired ILIAS session for the same account (1.18.5).
