@@ -92,13 +92,15 @@ def test_autosign_concurrency_setting_reads_environment(monkeypatch):
 
 
 @pytest.mark.anyio
-async def test_execute_rule_books_free_daily_and_skips_paid(monkeypatch):
+@pytest.mark.parametrize('precondition_failed', [False, True])
+async def test_execute_rule_books_free_daily_and_skips_paid(monkeypatch, precondition_failed):
     _, owner, scope, aff = _seed_account('c' * 43, 'sub-3', 'student@unibe.ch')
     past_opens = '2020-01-01T10:00:00+00:00'
     rule = autosign.upsert_rule(owner, scope, aff, offer_id=42, begin=BEGIN, mode='once', opens=past_opens, title='Tennis')
 
     cost = {'value': 'None'}
     writes = []
+    application_reads = []
 
     class FakeClient:
         def __init__(self, account):
@@ -111,12 +113,15 @@ async def test_execute_rule_books_free_daily_and_skips_paid(monkeypatch):
                 raw['status'] = 8
             return raw
         async def applications(self, locale):
+            application_reads.append(self.registered)
             if self.registered:
-                return [{'id': 42, 'offerNextDate': {'begin': BEGIN}, 'status': 8, 'registration': 'Registered'}]
+                return [{'id': 42, 'offerNextDate': {'begin': BEGIN}, 'status': 9, 'registration': 'Registered'}]
             return []
         async def mutate(self, operation, identifier, locale, **kwargs):
             writes.append(operation)
             self.registered = True
+            if precondition_failed:
+                raise booking.UnisportReadError('upstream_unavailable', status_code=412)
             return {'status': 'success'}
 
     fake = FakeClient(None)
@@ -129,9 +134,11 @@ async def test_execute_rule_books_free_daily_and_skips_paid(monkeypatch):
 
     # Re-arm as free and execute -> confirmed.
     cost['value'] = 'None'
+    application_reads.clear()
     rule2 = autosign.upsert_rule(owner, scope, aff, offer_id=42, begin=BEGIN, mode='once', opens=past_opens, title='Tennis')
     assert await autosign.execute_rule(rule2['id']) == 'confirmed'
     assert writes == ['apply']
+    assert application_reads == [False, True]
 
 
 @pytest.mark.anyio
@@ -179,7 +186,8 @@ async def test_execute_rule_refreshes_expired_id_token_before_booking(monkeypatc
 
 
 @pytest.mark.anyio
-async def test_execute_series_rule_rearms_for_next_week(monkeypatch):
+@pytest.mark.parametrize('submission', ['success', 'filled_before_post', 'precondition_failed'])
+async def test_execute_series_rule_rearms_for_next_week(monkeypatch, submission):
     _, owner, scope, aff = _seed_account('e' * 43, 'sub-5', 'student@unibe.ch')
     past_opens = '2020-01-01T10:00:00+00:00'
     rule = autosign.upsert_rule(owner, scope, aff, offer_id=42, begin='', mode='series', opens=past_opens, title='Tennis')
@@ -187,19 +195,26 @@ async def test_execute_series_rule_rearms_for_next_week(monkeypatch):
 
     class FakeClient:
         registered = False
+        offer_reads = 0
         def __init__(self, account): pass
         async def __aenter__(self): return self
         async def __aexit__(self, *args): pass
         async def offer(self, offer_id, locale):
+            FakeClient.offer_reads += 1
             raw = _offer_payload('None')
             if FakeClient.registered:
                 raw['status'] = 8
+            elif submission == 'filled_before_post' and FakeClient.offer_reads >= 3:
+                raw['status'] = 6
             return raw
         async def applications(self, locale):
             if FakeClient.registered:
                 return [{'id': 42, 'offerNextDate': {'begin': BEGIN}, 'status': 8, 'registration': 'Registered'}]
             return []
         async def mutate(self, operation, identifier, locale, **kwargs):
+            if submission == 'precondition_failed':
+                raise booking.UnisportReadError('upstream_unavailable', status_code=412)
+            assert submission == 'success'
             FakeClient.registered = True
             return {'status': 'success'}
 
@@ -207,6 +222,7 @@ async def test_execute_series_rule_rearms_for_next_week(monkeypatch):
     assert await autosign.execute_rule(rule['id']) == 'scheduled'
     saved = autosign.list_rules(owner, scope, aff)[0]
     assert saved['status'] == 'scheduled' and saved['opens_at'] is None
+    assert saved['last_error'] == ('' if submission == 'success' else 'booking_unavailable')
 
     # A provider still advertising the just-booked occurrence cannot trigger
     # another booking. Then a newer authenticated window arms the same rule.

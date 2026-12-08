@@ -349,8 +349,10 @@ async def _execute_rule(rule_id: str) -> str | None:
             return 'skipped'
 
         try:
-            result = await booking.operate(owner, state, data, prepared['intent'], step='quick')
+            result = await booking.operate(owner, state, data, prepared['intent'], step='quick', autosign=True)
         except booking.BookingError as exc:
+            if mode == 'series' and exc.code in ('booking_unavailable', 'offer_changed', 'reregistration_unavailable'):
+                return _schedule_series(rule_id, reason=exc.code, receipt=prepared['intent'])
             _update_rule_status(
                 rule_id, status='failed', last_error=exc.code, last_intent=prepared['intent'],
             )
@@ -369,12 +371,14 @@ async def _execute_rule(rule_id: str) -> str | None:
                 return _schedule_series(rule_id, completed=start, receipt=prepared['intent'])
             _update_rule_status(rule_id, status=final, last_error='', last_intent=prepared['intent'])
             return final
-        if phase == 'form':
+        if phase in ('ready', 'form'):
             _update_rule_status(
                 rule_id, status='skipped', last_error='manual_required', last_intent=prepared['intent'],
             )
             return 'skipped'
         if phase == 'rejected':
+            if mode == 'series' and result.get('reason') == 'booking_unavailable':
+                return _schedule_series(rule_id, completed=start, reason='booking_unavailable', receipt=prepared['intent'])
             _update_rule_status(
                 rule_id, status='failed',
                 last_error=result.get('reason') or 'booking_rejected',

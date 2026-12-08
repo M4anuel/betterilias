@@ -23,6 +23,7 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
 
 ## Unisport integration (in progress)
 
+- [x] Avoid a second application-list scan before AutoSignIn submits, verify existing bookings after provider HTTP 412, and rearm series after an unavailable submission (1.18.6).
 - [x] Show separate verified SWITCH and ILIAS states in the Companion and renew a confirmed expired ILIAS session for the same account (1.18.5).
 - [x] Record private, correlated UniSport booking attempt timing, provider eligibility, and rejection codes (1.18.4).
 - [x] Recheck authenticated registration windows and reschedule recurring AutoSignIn rules after a booking or unavailable occurrence (1.18.3).
