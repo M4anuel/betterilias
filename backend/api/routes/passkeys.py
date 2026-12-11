@@ -92,6 +92,7 @@ def register_verify(payload: PasskeyRegisterVerify, request: Request, response: 
                 name=data.get('name') or user_name,
                 refresh_token_enc=data['refresh_token_enc'],
             )
+            passkey_auth.record_connection_owner(owner, account_key)
             linked = True
     return {'passkey': created, 'linked': linked}
 
@@ -154,6 +155,7 @@ async def login_verify(payload: PasskeyLoginVerify, request: Request, response: 
 
     sid = SessionManager.generate_session_id()
     usage_key = activity.account_key(unisport_auth.ISSUER, unisport_auth.CLIENT, subject)
+    passkey_auth.record_connection_owner(owner, ilias_account_key)
     SessionManager(sid).save_cookies(cookies, metadata={
         'source': 'unisport_id_token',
         'user_name': user,

@@ -410,6 +410,9 @@ async def ensure_fresh(owner):
         if not changed:
             refreshed = _raw_record(owner)
             return (refreshed[0], refreshed[2]) if refreshed and refreshed[2].get('expires_at', 0) > time.time() else None
+        if isinstance(new_refresh, str) and 0 < len(new_refresh) <= 64000:
+            from backend.services import passkey_auth
+            passkey_auth.sync_refresh_token_for_owner(owner, refresh_enc)
         return (state, updated)
 
 

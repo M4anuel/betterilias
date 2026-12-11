@@ -210,3 +210,48 @@ def test_passkey_register_and_authenticate_roundtrip(isolated_coord):
 
     assert passkey_auth.delete_passkey('acc-1', _b64u(cred_id)) is True
     assert passkey_auth.list_passkeys('acc-1') == []
+
+
+def test_account_connection_tracking_and_refresh_sync(isolated_coord):
+    cred1 = unisport_auth.create_connected_session(
+        token='id-1',
+        subject='sub-xyz',
+        affiliation='student@unibe.ch',
+        name='User',
+        expires_at=9999999999.0,
+        refresh_token_enc=unisport_auth._encrypt_refresh('ref-1'),
+    )
+    cred2 = unisport_auth.create_connected_session(
+        token='id-2',
+        subject='sub-xyz',
+        affiliation='student@unibe.ch',
+        name='User',
+        expires_at=9999999999.0,
+        refresh_token_enc=unisport_auth._encrypt_refresh('ref-2'),
+    )
+    owner1 = unisport_auth.digest(cred1)
+    owner2 = unisport_auth.digest(cred2)
+    passkey_auth.link_unisport_token(
+        'acc-xyz',
+        subject='sub-xyz',
+        affiliation='student@unibe.ch',
+        name='User',
+        refresh_token_enc=unisport_auth._encrypt_refresh('ref-1'),
+    )
+    passkey_auth.record_connection_owner(owner1, 'acc-xyz')
+    passkey_auth.record_connection_owner(owner2, 'acc-xyz')
+
+    rotated = unisport_auth._encrypt_refresh('ref-rotated')
+    passkey_auth.sync_refresh_token_for_owner(owner1, rotated)
+    with passkey_auth.database() as db:
+        stored = db.execute('SELECT refresh_token_enc FROM passkey_tokens WHERE account_key=?', ('acc-xyz',)).fetchone()[0]
+    assert stored == rotated
+
+    rotated2 = unisport_auth._encrypt_refresh('ref-rotated-2')
+    passkey_auth.sync_refresh_token_to_connections('acc-xyz', rotated2)
+    assert unisport_auth.record(owner1)[1]['refresh_token_enc'] == rotated2
+    assert unisport_auth.record(owner2)[1]['refresh_token_enc'] == rotated2
+
+    owners = passkey_auth.pop_connection_owners('acc-xyz')
+    assert set(owners) == {owner1, owner2}
+    assert passkey_auth.pop_connection_owners('acc-xyz') == []

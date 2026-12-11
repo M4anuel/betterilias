@@ -260,6 +260,8 @@ async def connect_ilias(owner: Owner, x_unisport_scope: Scope, x_unisport_affili
             else:
                 sid = SessionManager.generate_session_id()
                 SessionManager(sid).save_cookies(cookies, metadata=metadata)
+        from backend.services import passkey_auth
+        passkey_auth.record_connection_owner(owner, account_key)
         return {'authenticated': True, 'session_id': sid, 'user_name': user, 'renewed': renewed}
     except (unisport_ilias.ExchangeFailed, ScrapingParsingError, httpx.HTTPError, OutboundUnavailable, OutboundTargetRejected, CoordinationBusy, TimeoutError) as error:
         # Report expected rejection as a completed audit outcome, with a fixed

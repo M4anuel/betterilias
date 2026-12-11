@@ -195,6 +195,7 @@ def database():
         db.execute('CREATE TABLE IF NOT EXISTS challenges (challenge TEXT PRIMARY KEY, kind TEXT, account_key TEXT, rp_id TEXT, origin TEXT, expires REAL)')
         db.execute('CREATE TABLE IF NOT EXISTS passkeys (credential_id TEXT PRIMARY KEY, account_key TEXT NOT NULL, user_name TEXT, label TEXT, public_key_pem TEXT NOT NULL, alg INTEGER NOT NULL, sign_count INTEGER NOT NULL DEFAULT 0, transports TEXT, created_at REAL NOT NULL, last_used_at REAL)')
         db.execute('CREATE TABLE IF NOT EXISTS passkey_tokens (account_key TEXT PRIMARY KEY, subject TEXT NOT NULL, affiliation TEXT, name TEXT, refresh_token_enc TEXT NOT NULL, updated_at REAL NOT NULL)')
+        db.execute('CREATE TABLE IF NOT EXISTS account_connections (owner TEXT PRIMARY KEY, account_key TEXT NOT NULL, updated_at REAL NOT NULL)')
         with db:
             yield db
     finally:
@@ -332,6 +333,54 @@ def update_linked_affiliation(subject: str, affiliation: str) -> None:
             (affiliation, time.time(), subject))
 
 
+def record_connection_owner(owner: str, account_key: str) -> None:
+    if not owner or not account_key:
+        return
+    with database() as db:
+        db.execute('INSERT OR REPLACE INTO account_connections VALUES (?, ?, ?)',
+            (owner, account_key, time.time()))
+
+
+def pop_connection_owners(account_key: str) -> list[str]:
+    if not account_key:
+        return []
+    with database() as db:
+        rows = db.execute('SELECT owner FROM account_connections WHERE account_key=?', (account_key,)).fetchall()
+        db.execute('DELETE FROM account_connections WHERE account_key=?', (account_key,))
+    return [row[0] for row in rows]
+
+
+def sync_refresh_token_for_owner(owner: str, refresh_token_enc: str) -> None:
+    if not owner or not refresh_token_enc:
+        return
+    with database() as db:
+        row = db.execute('SELECT account_key FROM account_connections WHERE owner=?', (owner,)).fetchone()
+        if row:
+            db.execute('UPDATE passkey_tokens SET refresh_token_enc=?, updated_at=? WHERE account_key=?',
+                (refresh_token_enc, time.time(), row[0]))
+
+
+def sync_refresh_token_to_connections(account_key: str, refresh_token_enc: str) -> None:
+    if not account_key or not refresh_token_enc:
+        return
+    with database() as db:
+        owners = [row[0] for row in db.execute('SELECT owner FROM account_connections WHERE account_key=?', (account_key,)).fetchall()]
+    if not owners:
+        return
+    with unisport_auth.database() as udb:
+        for owner in owners:
+            row = udb.execute('SELECT data FROM connections WHERE owner=?', (owner,)).fetchone()
+            if not row:
+                continue
+            try:
+                data = json.loads(row[0])
+            except ValueError:
+                continue
+            if data.get('phase') == 'connected' and data.get('refresh_token_enc') != refresh_token_enc:
+                data['refresh_token_enc'] = refresh_token_enc
+                udb.execute('UPDATE connections SET data=? WHERE owner=?', (json.dumps(data), owner))
+
+
 def list_passkeys(account_key: str) -> list[dict]:
     with database() as db:
         rows = db.execute('SELECT credential_id, label, created_at, last_used_at FROM passkeys WHERE account_key=? ORDER BY created_at DESC',
@@ -414,4 +463,6 @@ async def refresh_linked_token(account_key: str) -> tuple[str, str, str | None, 
         with database() as db:
             db.execute('UPDATE passkey_tokens SET refresh_token_enc=?, updated_at=? WHERE account_key=?',
                 (new_enc, time.time(), account_key))
+        if new_enc != refresh_enc:
+            sync_refresh_token_to_connections(account_key, new_enc)
         return id_token, subject, affiliation, name, expires_at, new_enc

@@ -184,11 +184,15 @@ async def logout(response: Response, manager: SessionManager = Depends(get_sessi
             from backend.services import passkey_auth, unisport_auth, unisport_applications
             meta = manager.load_metadata()
             account_key = meta.get('ilias_account_key') or meta.get('user_key') or meta.get('usage_account_key')
+            owners_to_revoke = set()
             if isinstance(account_key, str) and account_key.strip():
                 passkey_auth.clear_unisport_token(account_key)
+                owners_to_revoke.update(passkey_auth.pop_connection_owners(account_key))
             if x_unisport_session and re.fullmatch(r'[A-Za-z0-9_-]{43}', x_unisport_session):
-                owner = unisport_auth.digest(x_unisport_session)
-                switch_revoked = await unisport_auth.revoke(owner)
+                owners_to_revoke.add(unisport_auth.digest(x_unisport_session))
+            for owner in owners_to_revoke:
+                res = await unisport_auth.revoke(owner)
+                switch_revoked = res if switch_revoked is None else (bool(switch_revoked) and bool(res))
                 unisport_applications.drop(owner=owner)
     finally:
         cleared = manager.clear_session()
