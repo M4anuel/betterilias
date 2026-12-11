@@ -213,6 +213,7 @@ def unchanged(owner, state, data):
 @audit('auth_sync')
 async def connect_ilias(owner: Owner, x_unisport_scope: Scope, x_unisport_affiliation: AffiliationHeader,
         response: Response, x_session_id: Annotated[str | None, Header()] = None, *, renew_only: bool = False):
+    await auth.ensure_fresh(owner)
     state, data = private_account(owner, x_unisport_scope, x_unisport_affiliation)
     def validate():
         current = auth.record(owner)

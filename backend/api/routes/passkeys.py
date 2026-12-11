@@ -113,7 +113,10 @@ def remove_passkey(credential_id: str, response: Response, manager: SessionManag
 def login_options(request: Request, response: Response):
     response.headers['Cache-Control'] = 'no-store'
     rp_id, origin = _rp(request)
-    return passkey_auth.begin_authentication(rp_id, origin)
+    try:
+        return passkey_auth.begin_authentication(rp_id, origin)
+    except passkey_auth.PasskeyError as exc:
+        raise HTTPException(429, detail=t('passkeys.login_failed')) from exc
 
 
 @router.post('/login/verify')

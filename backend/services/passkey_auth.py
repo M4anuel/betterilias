@@ -240,6 +240,8 @@ def begin_registration(account_key: str, user_name: str, rp_id: str, origin: str
     challenge = b64u_encode(secrets.token_bytes(32))
     with database() as db:
         db.execute('DELETE FROM challenges WHERE expires < ?', (now,))
+        if db.execute('SELECT count(*) FROM challenges').fetchone()[0] >= 1000:
+            raise PasskeyError('too_many_challenges')
         existing = db.execute('SELECT credential_id FROM passkeys WHERE account_key=?', (account_key,)).fetchall()
         if len(existing) >= MAX_PASSKEYS_PER_ACCOUNT:
             raise PasskeyError('too_many_passkeys')
@@ -411,6 +413,8 @@ def begin_authentication(rp_id: str, origin: str) -> dict:
     challenge = b64u_encode(secrets.token_bytes(32))
     with database() as db:
         db.execute('DELETE FROM challenges WHERE expires < ?', (now,))
+        if db.execute('SELECT count(*) FROM challenges').fetchone()[0] >= 1000:
+            raise PasskeyError('too_many_challenges')
         db.execute('INSERT INTO challenges VALUES (?, ?, ?, ?, ?, ?)',
             (challenge, 'login', None, rp_id, origin, now + CHALLENGE_TTL))
     return {
