@@ -1,15 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { KeyRound, LogOut, Plus, ShieldAlert, ShieldCheck, Trash2, User } from 'lucide-react';
+import { KeyRound, LogOut, Plus, QrCode, RefreshCw, ShieldAlert, ShieldCheck, Trash2, User } from 'lucide-react';
 import { DialogShell } from './ui/DialogShell';
 import { MobileSessionShare } from './MobileSessionShare';
 import { DiagnosticSettings } from './DiagnosticSettings';
 import { t, useLanguage } from '../lib/i18n';
 import {
   deletePasskey,
+  getUnibeConnection,
   isPasskeySupported,
   listPasskeys,
   PasskeyItem,
   registerPasskey,
+  switchUnibeAffiliation,
+  UnibeConnectionInfo,
 } from '../lib/passkeys';
 
 interface ProfileSettingsModalProps {
@@ -38,18 +41,26 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [logoutBusy, setLogoutBusy] = useState(false);
+  const [unibeConn, setUnibeConn] = useState<UnibeConnectionInfo | null>(null);
+  const [selectedAffiliation, setSelectedAffiliation] = useState('');
+  const [affiliationBusy, setAffiliationBusy] = useState(false);
+  const [affiliationMessage, setAffiliationMessage] = useState<{ text: string; error?: boolean } | null>(null);
 
   const supported = isPasskeySupported();
 
   const loadPasskeys = useCallback(async () => {
     if (!isAuthenticated) {
       setPasskeys([]);
+      setUnibeConn(null);
       return;
     }
     setLoadingPasskeys(true);
     try {
-      const items = await listPasskeys();
+      const [items, conn] = await Promise.all([listPasskeys(), getUnibeConnection()]);
       setPasskeys(items);
+      setUnibeConn(conn);
+      if (conn?.affiliation) setSelectedAffiliation(conn.affiliation);
+      else if (conn?.affiliations?.length) setSelectedAffiliation(conn.affiliations[0]);
     } catch (err) {
       setPasskeyMessage({
         text: err instanceof Error ? err.message : t('passkeys.load_failed'),
@@ -63,19 +74,38 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setPasskeyMessage(null);
+      setAffiliationMessage(null);
       setConfirmDeleteId(null);
       setConfirmRevoke(false);
       void loadPasskeys();
     }
   }, [isOpen, loadPasskeys]);
 
-  const handleRegister = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const handleAffiliationApply = async () => {
+    if (affiliationBusy || !unibeConn?.scope || !selectedAffiliation) return;
+    setAffiliationBusy(true);
+    setAffiliationMessage(null);
+    try {
+      await switchUnibeAffiliation(selectedAffiliation, unibeConn.scope, unibeConn.affiliation);
+      const updated = await getUnibeConnection();
+      setUnibeConn(updated);
+      setAffiliationMessage({ text: t('profile.affiliation_updated') });
+    } catch (err) {
+      setAffiliationMessage({
+        text: err instanceof Error ? err.message : t('unisport.ilias_connect_failed'),
+        error: true,
+      });
+    } finally {
+      setAffiliationBusy(false);
+    }
+  };
+
+  const handleRegister = async (mode: 'local' | 'hybrid' = 'local') => {
     if (busyPasskey) return;
     setBusyPasskey(true);
     setPasskeyMessage(null);
     try {
-      const result = await registerPasskey(label);
+      const result = await registerPasskey(label, mode);
       setLabel('');
       setPasskeys(prev => [result.passkey, ...prev]);
       setPasskeyMessage({
@@ -168,6 +198,52 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
               {t('Browser-Erweiterung')}
             </button>
           </div>
+
+          {unibeConn?.phase === 'connected' && Array.isArray(unibeConn.affiliations) && unibeConn.affiliations.length > 0 && (
+            <div className="border-t border-slate-200/80 pt-3 dark:border-slate-700/80 space-y-2">
+              <label htmlFor="profile-affiliation-select" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                {t('unisport.affiliation')}
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <select
+                  id="profile-affiliation-select"
+                  value={selectedAffiliation}
+                  onChange={e => setSelectedAffiliation(e.target.value)}
+                  disabled={affiliationBusy}
+                  className="min-h-11 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-base md:text-xs text-slate-900 focus:border-[#0AACA5] focus:outline-hidden dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                >
+                  {unibeConn.affiliations.map(item => {
+                    const idx = item.lastIndexOf('@');
+                    const shortLabel = idx >= 0 && idx < item.length - 1 ? item.slice(idx + 1) : item;
+                    return (
+                      <option key={item} value={item}>
+                        {shortLabel}
+                      </option>
+                    );
+                  })}
+                </select>
+                <button
+                  type="button"
+                  disabled={affiliationBusy || !selectedAffiliation}
+                  onClick={() => void handleAffiliationApply()}
+                  className="min-h-11 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60 transition dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200 cursor-pointer shrink-0"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${affiliationBusy ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  <span>{affiliationBusy ? t('profile.affiliation_applying') : t('profile.affiliation_apply')}</span>
+                </button>
+              </div>
+              {affiliationMessage && (
+                <p
+                  role="status"
+                  className={`text-xs font-medium ${
+                    affiliationMessage.error ? 'text-red-600 dark:text-red-400' : 'text-teal-700 dark:text-teal-300'
+                  }`}
+                >
+                  {affiliationMessage.text}
+                </p>
+              )}
+            </div>
+          )}
         </section>
 
         {/* 2. Passkeys */}
@@ -192,24 +268,44 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
             </p>
           ) : (
             <>
-              <form onSubmit={handleRegister} className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="text"
-                  value={label}
-                  onChange={e => setLabel(e.target.value)}
-                  maxLength={80}
-                  aria-label={t('passkeys.label_placeholder')}
-                  placeholder={t('passkeys.label_placeholder')}
-                  className="min-h-11 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-base md:text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0AACA5] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                />
-                <button
-                  type="submit"
-                  disabled={busyPasskey}
-                  className="min-h-11 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0AACA5] px-4 py-2 text-xs font-bold text-white hover:bg-[#099891] disabled:opacity-60 transition cursor-pointer shrink-0"
-                >
-                  <Plus className="h-4 w-4" aria-hidden="true" />
-                  <span>{busyPasskey ? t('passkeys.creating') : t('passkeys.add')}</span>
-                </button>
+              <form
+                onSubmit={e => {
+                  e.preventDefault();
+                  void handleRegister('local');
+                }}
+                className="space-y-2"
+              >
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={label}
+                    onChange={e => setLabel(e.target.value)}
+                    maxLength={80}
+                    aria-label={t('passkeys.label_placeholder')}
+                    placeholder={t('passkeys.label_placeholder')}
+                    className="min-h-11 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-base md:text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0AACA5] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busyPasskey}
+                    className="min-h-11 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0AACA5] px-4 py-2 text-xs font-bold text-white hover:bg-[#099891] disabled:opacity-60 transition cursor-pointer shrink-0"
+                  >
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    <span>{busyPasskey ? t('passkeys.creating') : t('passkeys.add')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyPasskey}
+                    onClick={() => void handleRegister('hybrid')}
+                    className="min-h-11 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-60 transition dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 cursor-pointer shrink-0"
+                  >
+                    <QrCode className="h-4 w-4 text-[#0AACA5]" aria-hidden="true" />
+                    <span>{t('passkeys.add_phone_qr')}</span>
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {t('passkeys.phone_qr_hint')}
+                </p>
               </form>
 
               {passkeyMessage && (

@@ -2738,6 +2738,11 @@
   "passkeys.invalid_origin": "Passkey-Ursprung ist auf diesem Server nicht erlaubt.",
   "passkeys.not_found": "Passkey nicht gefunden.",
   "passkeys.token_revoked": "Dein verknüpftes SWITCH-Token ist abgelaufen oder wurde widerrufen. Bitte melde dich einmal mit der Companion-Erweiterung an.",
+  "profile.affiliation_apply": "Zugehörigkeit verwenden & erneuern",
+  "profile.affiliation_applying": "Wird erneuert...",
+  "profile.affiliation_updated": "Zugehörigkeit übernommen und ILIAS-Sitzung erneuert.",
+  "passkeys.add_phone_qr": "Handy hinzufügen (QR)",
+  "passkeys.phone_qr_hint": "In Chrome/Edge am Desktop öffnet «Handy hinzufügen (QR)» direkt den QR-Code zum Speichern auf dem Smartphone. In anderen Browsern kannst du unten das Handy verbinden und dort auf «Passkey hinzufügen» tippen.",
   "passkeys.affiliation_required": "Keine UniBE-Zugehörigkeit gewählt. Bitte verbinde dich einmal über die Companion-Erweiterung.",
   "passkeys.sign_in": "Mit Passkey anmelden",
   "passkeys.signing_in": "Melde an..."

@@ -2738,6 +2738,11 @@
   "passkeys.invalid_origin": "Passkey origin is not allowed on this server.",
   "passkeys.not_found": "Passkey not found.",
   "passkeys.token_revoked": "Your linked SWITCH token expired or was revoked. Please sign in once with the Companion extension.",
+  "profile.affiliation_apply": "Use affiliation & refresh",
+  "profile.affiliation_applying": "Refreshing...",
+  "profile.affiliation_updated": "Affiliation updated and ILIAS session refreshed.",
+  "passkeys.add_phone_qr": "Add Phone (QR)",
+  "passkeys.phone_qr_hint": "On desktop Chrome/Edge, Add Phone (QR) opens a QR code to save the Passkey directly on your phone. On other browsers, connect your phone below and tap Add Passkey there.",
   "passkeys.affiliation_required": "No UniBE affiliation selected. Please connect once via the Companion extension.",
   "passkeys.sign_in": "Sign in with Passkey",
   "passkeys.signing_in": "Signing in..."

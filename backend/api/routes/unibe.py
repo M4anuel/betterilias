@@ -90,6 +90,10 @@ async def affiliation(payload: unisport.Affiliation, owner: Owner, x_unisport_sc
         await auth.select_affiliation(owner, payload.affiliation, x_unisport_scope)
     except auth.LoginError:
         raise unisport.failed() from None
+    current = auth.record(owner)
+    if current and current[1].get('subject'):
+        from backend.services import passkey_auth
+        passkey_auth.update_linked_affiliation(current[1]['subject'], payload.affiliation)
     return {'affiliation': payload.affiliation}
 
 

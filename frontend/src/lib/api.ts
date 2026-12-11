@@ -46,6 +46,67 @@ import { considerDiagnosticResponse, clientDiagnostic } from './diagnosticReport
 
 
 export const API_BASE = '/api';
+
+let renewalInFlight: Promise<boolean> | null = null;
+let lastRenewalFailureAt = 0;
+
+async function trySilentUnibeIliasRenewal(): Promise<boolean> {
+  if (localStorage.getItem('betterilias_logout_paused') === '1') return false;
+  const credential = localStorage.getItem('betterilias_unisport_session');
+  if (!credential || !/^[A-Za-z0-9_-]{43}$/.test(credential)) return false;
+  if (Date.now() - lastRenewalFailureAt < 30_000) return false;
+  if (renewalInFlight) return renewalInFlight;
+
+  renewalInFlight = (async () => {
+    try {
+      const connRes = await fetch(`${API_BASE}/auth/unibe/connection`, {
+        credentials: 'omit',
+        headers: { 'X-Unisport-Session': credential },
+        cache: 'no-store',
+      });
+      if (!connRes.ok) {
+        lastRenewalFailureAt = Date.now();
+        return false;
+      }
+      const conn = await connRes.json();
+      if (conn?.phase !== 'connected' || !conn.affiliation || !conn.scope) {
+        lastRenewalFailureAt = Date.now();
+        return false;
+      }
+      const currentSid = cache.getSessionId();
+      const headers: Record<string, string> = {
+        'X-Unisport-Session': credential,
+        'X-Unisport-Scope': conn.scope,
+        'X-Unisport-Affiliation': conn.affiliation,
+      };
+      if (currentSid && currentSid !== 'default') headers['X-Session-Id'] = currentSid;
+      const iliasRes = await fetch(`${API_BASE}/auth/unibe/ilias-connection`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers,
+        cache: 'no-store',
+      });
+      if (!iliasRes.ok) {
+        lastRenewalFailureAt = Date.now();
+        return false;
+      }
+      const ilias = await iliasRes.json();
+      if (ilias?.authenticated && ilias.session_id) {
+        cache.setSessionId(ilias.session_id);
+        return true;
+      }
+      lastRenewalFailureAt = Date.now();
+      return false;
+    } catch {
+      lastRenewalFailureAt = Date.now();
+      return false;
+    } finally {
+      renewalInFlight = null;
+    }
+  })();
+
+  return renewalInFlight;
+}
 document.addEventListener('BETTERILIAS_LOGGED_OUT', () => {
   cache.invalidateSessionRequests();cache.clearSessionContent();
   clearUnisportPrivate();
@@ -321,7 +382,18 @@ export const api = {
     const res = await sessionFetch(`${API_BASE}/auth/status`);
     if (!res.ok) throw new Error(t("Failed to fetch auth status"));
     const data: AuthStatus = await res.json();
-    if (data.authenticated && data.session_id) cache.setSessionId(data.session_id);
+    if (data.authenticated && data.session_id) {
+      cache.setSessionId(data.session_id);
+      return data;
+    }
+    if (await trySilentUnibeIliasRenewal()) {
+      const retry = await sessionFetch(`${API_BASE}/auth/status`);
+      if (retry.ok) {
+        const refreshed: AuthStatus = await retry.json();
+        if (refreshed.authenticated && refreshed.session_id) cache.setSessionId(refreshed.session_id);
+        return refreshed;
+      }
+    }
     return data;
   },
 

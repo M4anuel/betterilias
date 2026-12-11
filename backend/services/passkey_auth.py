@@ -326,6 +326,12 @@ def clear_unisport_token(account_key: str) -> None:
         db.execute('DELETE FROM passkey_tokens WHERE account_key=?', (account_key,))
 
 
+def update_linked_affiliation(subject: str, affiliation: str) -> None:
+    with database() as db:
+        db.execute('UPDATE passkey_tokens SET affiliation=?, updated_at=? WHERE subject=?',
+            (affiliation, time.time(), subject))
+
+
 def list_passkeys(account_key: str) -> list[dict]:
     with database() as db:
         rows = db.execute('SELECT credential_id, label, created_at, last_used_at FROM passkeys WHERE account_key=? ORDER BY created_at DESC',
