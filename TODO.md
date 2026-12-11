@@ -21,6 +21,10 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
 - [x] Animate pinning with a diagonal resting position and show an unpin slash on hover, with reduced-motion support.
 - [ ] Support sidebar sections with customisable colours/backgrounds. When creating a new section, spawn it in view and/or scroll/jump to its position so it is immediately visible, and consider a minimal/compact view on the left to make drag-and-drop reordering easier.
 
+## Authentication & security
+
+- [ ] Centralise SWITCH offline tokens into a single shared `token_id` vault per account referenced by `connections` and `passkeys` (eliminating duplicate `refresh_token_enc` copies across device sessions and Passkey logins).
+
 ## Unisport integration (in progress)
 
 - [x] Avoid a second application-list scan before AutoSignIn submits, verify existing bookings after provider HTTP 412, and rearm series after an unavailable submission (1.18.6).
