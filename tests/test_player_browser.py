@@ -92,14 +92,17 @@ def test_preferences_and_recording_sort(local_site,width,height,language,scheme)
         dialog.get_by_role('button',name=tr('player.single'),exact=True).click()
         dialog.get_by_role('combobox',name=tr('player.speed'),exact=True).select_option('1.5')
         volume=dialog.get_by_role('slider',name=tr('player.volume'),exact=True)
-        volume.focus()
-        volume.press('Home')
-        volume.press('ArrowRight')
-        mute=dialog.get_by_role('button',name=tr('player.mute'),exact=True)
-        icon=mute.locator('svg').bounding_box()
-        mute.click()
-        muted_icon=dialog.get_by_role('button',name=tr('player.unmute'),exact=True).locator('svg').bounding_box()
-        assert icon['width']==muted_icon['width']==20 and icon['height']==muted_icon['height']==20
+        if width < 768:
+            pw.expect(volume).to_have_count(0)
+        else:
+            volume.focus()
+            volume.press('Home')
+            volume.press('ArrowRight')
+            mute=dialog.get_by_role('button',name=tr('player.mute'),exact=True)
+            icon=mute.locator('svg').bounding_box()
+            mute.click()
+            muted_icon=dialog.get_by_role('button',name=tr('player.unmute'),exact=True).locator('svg').bounding_box()
+            assert icon['width']==muted_icon['width']==20 and icon['height']==muted_icon['height']==20
         page.keyboard.press('c')
         dialog.get_by_role('button',name=tr('player.settings'),exact=True).click()
         dialog.get_by_role('combobox',name=tr('player.camera_quality'),exact=True).select_option('0')
@@ -114,7 +117,10 @@ def test_preferences_and_recording_sort(local_site,width,height,language,scheme)
         open_player('b')
         pw.expect(dialog.locator('[data-stream=audio]')).to_be_hidden()
         pw.expect(dialog.locator('[data-stream=slides]')).to_be_visible()
-        assert dialog.locator('[data-stream=audio]').evaluate('v=>v.muted && v.volume===.05 && v.playbackRate===1.5 && v.currentTime<.1')
+        assert dialog.locator('[data-stream=audio]').evaluate(
+            '(v, phone) => v.muted === !phone && v.volume === (phone ? 1 : .05) && v.playbackRate === 1.5 && v.currentTime < .1',
+            width < 768,
+        )
         assert dialog.locator('[data-stream=audio]').evaluate("v=>v.currentSrc.endsWith('presenter-480.mp4')")
         pw.expect(dialog.get_by_role('button',name=tr('player.captions'),exact=True)).to_have_attribute('aria-pressed','true')
         dialog.get_by_role('button',name=tr('player.settings'),exact=True).click()
@@ -177,13 +183,15 @@ def assert_spinner_between_controls(stage):
     spinner = stage.locator('[aria-busy="true"] svg').bounding_box()
     top = stage.locator('.player-top-controls').bounding_box()
     bottom = stage.locator('.player-overlay').bounding_box()
-    assert top['y'] + top['height'] <= spinner['y']
+    if top:
+        assert top['y'] + top['height'] <= spinner['y']
     assert spinner['y'] + spinner['height'] <= bottom['y']
 
 
 @pytest.mark.parametrize('width,height,language,scheme', [
     (320, 740, 'de', 'dark'), (390, 800, 'en', 'light'), (430, 800, 'de', 'light'),
-    (768, 850, 'en', 'dark'), (1280, 900, 'de', 'dark'), (740, 360, 'en', 'light'),
+    (768, 850, 'en', 'dark'), (1280, 900, 'de', 'dark'), (568, 320, 'en', 'light'),
+    (740, 360, 'en', 'light'), (932, 430, 'de', 'dark'),
 ])
 def test_split_recordings_sidebar_resume_accent_and_fullscreen(local_site, width, height, language, scheme):
     pw = pytest.importorskip('playwright.sync_api')
@@ -193,6 +201,8 @@ def test_split_recordings_sidebar_resume_accent_and_fullscreen(local_site, width
                    uploaded_at='2026-10-01T09:00:00+02:00', uploader='Media Team', location='Room 12', description='Course recording notes')
     bonus = dict(id='bonus', title='Bonus podcast', status='available', stream_url=URL.replace('episode-one', 'bonus'))
     sync_enabled = width == 1280
+    phone = width < 768 or height <= 540
+    portrait = height > width
     progress_key = 'betterilias_video_progress_sync_60_episode-one'
     server_settings = {'betterilias_video_progress_sync_60_bonus': json.dumps(dict(position=11.8, duration=12, completed=False))}
     first_stream_request = []
@@ -215,12 +225,13 @@ def test_split_recordings_sidebar_resume_accent_and_fullscreen(local_site, width
     with pw.sync_playwright() as p:
         browser = p.chromium.launch(headless=True, channel=os.environ.get('BETTERILIAS_BROWSER_CHANNEL'))
         page = browser.new_page(viewport=dict(width=width, height=height), color_scheme=scheme,
-                                has_touch=width < 768, reduced_motion='reduce')
+                                has_touch=phone, reduced_motion='reduce')
         page.add_init_script(f"""
             localStorage.setItem('betterilias_language', '{language}');
             localStorage.setItem('betterilias_theme_mode', '{scheme}');
             localStorage.setItem('betterilias_accent_color', '#f43f5e');
             localStorage.setItem('ilias_course_nicknames', '{{"42":"My course"}}');
+            localStorage.setItem('betterilias_player_preferences_local', '{{"volume":0.35,"muted":true}}');
         """)
         page.route('**/api/**', respond)
         page.route('**/media/**', media_route)
@@ -245,20 +256,26 @@ def test_split_recordings_sidebar_resume_accent_and_fullscreen(local_site, width
         assert thumbnail.bounding_box()['width'] >= 100
         pw.expect(card.get_by_role('heading')).to_have_text(tr('recordings.lecture').format(course='My course'))
         pw.expect(card.get_by_text('30. Sep 2026, 16:15', exact=True)).to_be_visible()
-        pw.expect(card.get_by_text('Prof. Dr. Alex Example', exact=True)).to_be_visible()
-        pw.expect(card.get_by_text('Dr. Taylor Example', exact=True)).to_be_visible()
+        pw.expect(card.get_by_text('Prof. Dr. Alex Example', exact=False)).to_have_count(0)
         pw.expect(sidebar.get_by_role('heading', name='Bonus podcast')).to_be_visible()
         if sync_enabled:
-            completed = sidebar.locator('[data-recording-id="bonus"]').get_by_role('progressbar', name=tr('recordings.watched'))
+            bonus_card = sidebar.locator('[data-recording-id="bonus"]')
+            completed = bonus_card.get_by_role('progressbar', name=tr('recordings.watched'))
             pw.expect(completed).to_have_attribute('aria-valuenow', '100')
             assert completed.locator('div').evaluate('e => getComputedStyle(e).backgroundColor') == 'rgb(244, 63, 94)'
+            play_icon = bonus_card.locator('.podcast-card-play-icon').locator('..').bounding_box()
+            assert play_icon['y'] + play_icon['height'] + 4 <= completed.bounding_box()['y']
         with page.expect_request('**/api/**/video-stream-info?*'):
             card.get_by_role('button').press('Enter')
         pw.expect(page.locator('dialog:modal')).to_have_count(1)
         pw.expect(icon).to_have_count(0)
         pw.expect(card.get_by_role('button')).to_have_attribute('aria-current', 'true')
         skeleton = dialog.locator('[data-player-skeleton]')
-        pw.expect(skeleton.locator('.player-top-controls[inert]')).to_be_visible()
+        if phone and portrait:
+            pw.expect(skeleton).to_have_attribute('data-mini-player', 'true')
+            pw.expect(skeleton.locator('.player-top-controls')).to_be_hidden()
+        else:
+            pw.expect(skeleton.locator('.player-top-controls[inert]')).to_be_visible()
         pw.expect(skeleton.locator('.player-overlay[inert]').get_by_text('00:00 / --:--')).to_be_visible()
         pw.expect(skeleton.get_by_role('status')).to_have_text(tr('player.loading'))
         assert_spinner_between_controls(skeleton)
@@ -268,15 +285,41 @@ def test_split_recordings_sidebar_resume_accent_and_fullscreen(local_site, width
         stage = dialog.locator('[data-player-layout]')
         pw.expect(stage).to_be_visible()
         page.wait_for_function("document.querySelector('[data-stream=audio]')?.readyState >= 3")
-        if width >= 640:
+        audio = stage.locator('[data-stream=audio]')
+        if phone:
+            pw.expect(stage.get_by_role('slider', name=tr('player.volume'))).to_have_count(0)
+            assert audio.evaluate('video => video.volume === 1 && !video.muted')
+            pw.expect(dialog.locator('.podcast-details')).to_have_count(0)
+            toggle = dialog.get_by_role('button', name=tr('recordings.hide_sidebar'))
+            pw.expect(toggle.locator('svg')).to_have_class(re.compile('panel-top-close' if portrait else 'panel-left-close'))
+        else:
+            assert audio.evaluate('video => video.volume === .35 && video.muted')
+        if phone and portrait:
+            assert stage.bounding_box()['height'] <= 176
+            assert stage.bounding_box()['y'] > height * .6
+        if phone and not portrait:
+            assert stage.evaluate('e => getComputedStyle(e).aspectRatio') == '16 / 9'
+        if not portrait or width >= 768:
             assert sidebar.bounding_box()['x'] + sidebar.bounding_box()['width'] <= stage.bounding_box()['x']
         assert stage.bounding_box()['y'] + stage.bounding_box()['height'] <= height
         assert_no_overflow(page)
         page.screenshot(path=f'.pytest_cache/podcast-split-{width}-{height}-{language}-{scheme}.png', animations='disabled')
 
         play = stage.get_by_role('button', name=tr('player.play'), exact=True)
+        stage.get_by_role('combobox', name=tr('player.speed')).select_option('1.5')
+        if phone:
+            saved_audio = page.evaluate("JSON.parse(localStorage.getItem('betterilias_player_preferences_local'))")
+            assert saved_audio['volume'] == .35 and saved_audio['muted']
         play.click()
         page.wait_for_function("document.querySelector('[data-stream=audio]').currentTime > .4")
+        if width == 390:
+            audio.evaluate('video => { window.testPodcastVideo = video; }')
+            page.set_viewport_size(dict(width=844, height=390))
+            pw.expect(stage).not_to_have_attribute('data-mini-player', 'true')
+            assert audio.evaluate('video => video === window.testPodcastVideo && !video.paused && video.playbackRate === 1.5')
+            page.set_viewport_size(dict(width=width, height=height))
+            pw.expect(stage).to_have_attribute('data-mini-player', 'true')
+            assert audio.evaluate('video => video === window.testPodcastVideo && !video.paused')
         pause = stage.get_by_role('button', name=tr('player.pause'), exact=True)
         if sync_enabled:
             with page.expect_response(lambda response: response.url.endswith('/api/user/customizations')
@@ -292,12 +335,21 @@ def test_split_recordings_sidebar_resume_accent_and_fullscreen(local_site, width
         pw.expect(progress).to_be_attached()
         assert progress.locator('div').evaluate('e => getComputedStyle(e).backgroundColor') == 'rgb(244, 63, 94)'
         preview_bounds = thumbnail.bounding_box()
-        assert progress.bounding_box()['y'] >= preview_bounds['y'] + preview_bounds['height'] + 4
+        progress_bounds = progress.bounding_box()
+        assert abs(progress_bounds['y'] + progress_bounds['height'] - preview_bounds['y'] - preview_bounds['height']) <= 2
 
-        details = dialog.get_by_role('region', name=episode['title'])
+        paused_at = audio.evaluate('video => video.currentTime')
+        dialog.get_by_role('button', name=tr('recordings.hide_sidebar')).click()
+        pw.expect(sidebar).to_be_hidden()
+        pw.expect(stage).to_be_visible()
+        assert audio.evaluate('video => video.currentTime') == paused_at
+        details = dialog.locator('.podcast-details')
         heading = details.get_by_role('heading', name=episode['title'])
         stage_bounds = stage.bounding_box()
-        assert heading.bounding_box()['y'] >= stage_bounds['y'] + stage_bounds['height']
+        if phone and not portrait:
+            assert heading.bounding_box()['x'] >= stage_bounds['x'] + stage_bounds['width']
+        else:
+            assert heading.bounding_box()['y'] >= stage_bounds['y'] + stage_bounds['height']
         for value in ('Media Team', 'Room 12', '30. Sep 2026, 16:13', '1. Oct 2026, 09:00' if language == 'en' else '1. Okt 2026, 09:00'):
             pw.expect(details.get_by_text(value, exact=True)).to_be_attached()
         notes = details.get_by_text('Course recording notes')
@@ -305,9 +357,6 @@ def test_split_recordings_sidebar_resume_accent_and_fullscreen(local_site, width
         pw.expect(notes).to_be_in_viewport()
         page.screenshot(path=f'.pytest_cache/podcast-details-{width}-{height}-{language}-{scheme}.png', animations='disabled')
 
-        dialog.get_by_role('button', name=tr('recordings.hide_sidebar')).click()
-        pw.expect(sidebar).to_be_hidden()
-        pw.expect(stage).to_be_visible()
         # Exercise the in-dialog fallback when the stage cannot enter native fullscreen.
         stage.evaluate("e => e.requestFullscreen = () => Promise.reject(new Error('Unavailable'))")
         stage.hover()
@@ -319,6 +368,8 @@ def test_split_recordings_sidebar_resume_accent_and_fullscreen(local_site, width
         stage.get_by_role('button', name=tr('player.exit_fullscreen'), exact=True).click()
         pw.expect(stage).not_to_have_attribute('data-expanded', 'true')
         dialog.get_by_role('button', name=tr('recordings.show_sidebar')).click()
+        if phone:
+            pw.expect(dialog.locator('.podcast-details')).to_have_count(0)
         sort.press('Space')
         pw.expect(sort).to_have_attribute('aria-checked', 'false')
         dialog.get_by_role('button', name=tr('Schliessen'), exact=True).click()
@@ -584,14 +635,17 @@ def test_overlay_loading_drag_previews_inactivity_and_keyboard(local_site,width)
         seek.focus()
         seek.press('Home')
         page.wait_for_function("document.querySelector('[data-stream=audio]').currentTime<.1")
-        volume=dialog.get_by_role('slider',name='Volume',exact=True)
-        volume.focus()
-        volume.press('Home')
-        volume.press('ArrowRight')
-        assert abs(dialog.locator('[data-stream=audio]').evaluate('v=>v.volume')-.05)<.001
-        assert dialog.locator('.player-volume-cone').count()==0
-        assert dialog.locator('.player-volume-bar').evaluate('e=>getComputedStyle(e).clipPath')=='none'
-        assert dialog.locator('[data-volume-wave=outer]').get_attribute('opacity')=='0.3'
+        if width < 768:
+            pw.expect(dialog.get_by_role('slider', name='Volume')).to_have_count(0)
+        else:
+            volume=dialog.get_by_role('slider',name='Volume',exact=True)
+            volume.focus()
+            volume.press('Home')
+            volume.press('ArrowRight')
+            assert abs(dialog.locator('[data-stream=audio]').evaluate('v=>v.volume')-.05)<.001
+            assert dialog.locator('.player-volume-cone').count()==0
+            assert dialog.locator('.player-volume-bar').evaluate('e=>getComputedStyle(e).clipPath')=='none'
+            assert dialog.locator('[data-volume-wave=outer]').get_attribute('opacity')=='0.3'
         page.clock.install()
         dialog.get_by_role('button',name='Play',exact=True).click()
         page.wait_for_function("document.querySelector('[data-stream=audio]').currentTime>.2")
@@ -767,9 +821,12 @@ def test_keyboard_canvas_layout_settings_and_subtitles(local_site,width,height,l
         page.keyboard.press('Space')
         assert audio.evaluate('v=>v.paused')
         page.keyboard.press('m')
-        assert audio.evaluate('v=>v.muted') and slides.evaluate('v=>v.muted')
-        page.keyboard.press('m')
-        assert audio.evaluate('v=>!v.muted') and slides.evaluate('v=>v.muted')
+        if width < 768:
+            assert audio.evaluate('v => !v.muted && v.volume === 1')
+        else:
+            assert audio.evaluate('v => v.muted') and slides.evaluate('v => v.muted')
+            page.keyboard.press('m')
+            assert audio.evaluate('v => !v.muted') and slides.evaluate('v => v.muted')
         # Captions use an actual WebVTT track clock, even when the audio stream
         # is hidden by single view. Rendered cue markup remains plain text.
         page.keyboard.press('c')
@@ -870,15 +927,18 @@ def test_player_resume_volume_and_taller_geometry(local_site,width,height):
             assert abs(bounds['width']/bounds['height']-1.6)<.01
             assert bounds['height']>height*.7
         stage.hover(position=dict(x=20,y=70))
-        volume=dialog.get_by_role('slider',name='Volume',exact=True)
-        volume.focus()
-        volume.press('Home')
-        volume.press('ArrowRight')
-        pw.expect(dialog.locator('[data-volume-wave=outer]')).to_have_attribute('opacity','0.3')
-        pw.expect(dialog.locator('[data-volume-wave=inner]')).to_have_attribute('opacity','0.3')
-        volume.press('End')
-        pw.expect(dialog.locator('[data-volume-wave=outer]')).to_have_attribute('opacity','1')
-        assert dialog.locator('.player-volume-bar').bounding_box()['height']==8
+        if width < 768:
+            pw.expect(dialog.get_by_role('slider', name='Volume')).to_have_count(0)
+        else:
+            volume=dialog.get_by_role('slider',name='Volume',exact=True)
+            volume.focus()
+            volume.press('Home')
+            volume.press('ArrowRight')
+            pw.expect(dialog.locator('[data-volume-wave=outer]')).to_have_attribute('opacity','0.3')
+            pw.expect(dialog.locator('[data-volume-wave=inner]')).to_have_attribute('opacity','0.3')
+            volume.press('End')
+            pw.expect(dialog.locator('[data-volume-wave=outer]')).to_have_attribute('opacity','1')
+            assert dialog.locator('.player-volume-bar').bounding_box()['height']==8
         seek=dialog.get_by_role('slider',name='Playback position',exact=True)
         seek.focus()
         seek.press('PageUp')

@@ -6,6 +6,7 @@ import { api } from '../lib/api';
 import { t, useLanguage } from '../lib/i18n';
 import { VideoStreamInfo } from '../types';
 import { cache } from '../lib/cache';
+import { useMediaQuery } from '../lib/useMediaQuery';
 import { mergeWatchedRanges, readVideoProgress, watchedFraction, WATCHED_THRESHOLD, writeVideoProgress } from '../lib/videoProgress';
 import { PlayerPreferences, preferredRendition, readPlayerPreferences, writePlayerPreferences } from '../lib/playerPreferences';
 
@@ -17,6 +18,7 @@ const buttonStyle = 'inline-flex min-h-11 items-center justify-center gap-2 roun
 const overlayButton = 'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-white hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white';
 const playerLayouts = ['inset', 'split', 'slides'] as const;
 const playbackRates = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+export const PODCAST_PHONE_QUERY = '(max-width: 767px), (orientation: landscape) and (max-height: 540px) and (pointer: coarse)';
 
 function LayoutIcon({ mode }: { mode: 'inset' | 'split' | 'slides' }) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-5 w-5" aria-hidden="true">
@@ -54,9 +56,9 @@ function PlayerLoading({ media = false }: { media?: boolean }) {
   </>;
 }
 
-function PlayerSkeleton() {
+function PlayerSkeleton({ phone, mini }: { phone: boolean; mini: boolean }) {
   const [preferences] = useState(() => readPlayerPreferences(cache.getSessionId()));
-  return <div className="player-stage" data-player-skeleton>
+  return <div className="player-stage" data-player-skeleton data-phone={phone || undefined} data-mini-player={mini || undefined}>
     <PlayerLoading />
     <div className="player-top-controls" inert aria-hidden="true">
       {playerLayouts.map(mode => <span key={mode} className={`${overlayButton} ${preferences.layout === mode ? 'bg-white/20' : ''}`}><LayoutIcon mode={mode} /></span>)}
@@ -73,11 +75,11 @@ function PlayerSkeleton() {
       </div>
       <div className="player-toolbar">
         <span className={overlayButton}><Play className="size-5" /></span>
-        <span className={overlayButton}><SpeakerIcon volume={preferences.volume} muted={preferences.muted || preferences.volume === 0} /></span>
+        {!phone && <><span className={overlayButton}><SpeakerIcon volume={preferences.volume} muted={preferences.muted || preferences.volume === 0} /></span>
         <div className="player-volume">
           <span className="player-volume-bar bg-white/30" />
           <input type="range" min={0} max={1} step={0.05} value={preferences.muted ? 0 : preferences.volume} disabled className="player-volume-range" />
-        </div>
+        </div></>}
         <select disabled value={preferences.rate} className="player-speed">
           {playbackRates.map(value => <option key={value} value={value}>{value}×</option>)}
         </select>
@@ -88,10 +90,11 @@ function PlayerSkeleton() {
   </div>;
 }
 
-type PodcastPlayerProps = { url: string; title: string; details?: React.ReactNode; onClose?: () => void; onPlaybackStarted?: (scope: string | null) => void };
+type PodcastPlayerProps = { url: string; title: string; details?: React.ReactNode; miniPlayer?: boolean; onClose?: () => void; onPlaybackStarted?: (scope: string | null) => void };
 
-export function PodcastPlayer({ url, title, details, onClose, onPlaybackStarted }: PodcastPlayerProps) {
+export function PodcastPlayer({ url, title, details, miniPlayer = false, onClose, onPlaybackStarted }: PodcastPlayerProps) {
   useLanguage();
+  const phone = useMediaQuery(PODCAST_PHONE_QUERY);
   const dialog = useRef<HTMLDialogElement>(null);
   const [data, setData] = useState<VideoStreamInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -112,9 +115,9 @@ export function PodcastPlayer({ url, title, details, onClose, onPlaybackStarted 
     }).catch(error => { if (active) setError(error.message || t('player.resolve_failed')); });
     return () => { active = false; };
   }, [url, revision]);
-  const content = error ? <ErrorNotice message={error} onRetry={() => setRevision(value => value + 1)} connectionInline /> : !data ? <PlayerSkeleton />
+  const content = error ? <ErrorNotice message={error} onRetry={() => setRevision(value => value + 1)} connectionInline /> : !data ? <PlayerSkeleton phone={phone} mini={miniPlayer} />
     : <SynchronizedPlayer key={`${cache.getSessionId()}_${url}_${revision}`} data={data} sourceUrl={url} inline={!onClose}
-      onPlaybackStarted={onPlaybackStarted} onRetry={() => setRevision(value => value + 1)} />;
+      phone={phone} miniPlayer={miniPlayer} onPlaybackStarted={onPlaybackStarted} onRetry={() => setRevision(value => value + 1)} />;
 
   if (!onClose) return content;
 
@@ -134,8 +137,9 @@ export function PodcastPlayer({ url, title, details, onClose, onPlaybackStarted 
   </dialog>;
 }
 
-function SynchronizedPlayer({ data, sourceUrl, inline, onPlaybackStarted, onRetry }: {
-  data: VideoStreamInfo; sourceUrl: string; inline: boolean; onPlaybackStarted?: (scope: string | null) => void; onRetry: () => void;
+function SynchronizedPlayer({ data, sourceUrl, inline, phone, miniPlayer, onPlaybackStarted, onRetry }: {
+  data: VideoStreamInfo; sourceUrl: string; inline: boolean; phone: boolean; miniPlayer: boolean;
+  onPlaybackStarted?: (scope: string | null) => void; onRetry: () => void;
 }) {
   const [progressScope] = useState(() => cache.getSessionId());
   const [savedPreferences] = useState(() => readPlayerPreferences(progressScope));
@@ -175,6 +179,7 @@ function SynchronizedPlayer({ data, sourceUrl, inline, onPlaybackStarted, onRetr
   const settingsPanel = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const mini = miniPlayer && !fullscreen && !expanded;
   const [mediaReady, setMediaReady] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [controlsFocused, setControlsFocused] = useState(false);
@@ -203,6 +208,13 @@ function SynchronizedPlayer({ data, sourceUrl, inline, onPlaybackStarted, onRetr
   const audioUrl = audioStream.renditions[audioQuality].url;
   const slidesUrl = slidesStream?.renditions[slidesQuality].url;
   const revealControls = () => { activity.current = Date.now(); setControlsVisible(true); };
+
+  useEffect(() => {
+    if (audio.current) {
+      audio.current.volume = phone ? 1 : loudness.current;
+      audio.current.muted = !phone && mutedRef.current;
+    }
+  }, [phone]);
   const saveProgress = (force = false, master = audio.current) => {
     if (!metadataReady.current || !progressChanged.current) return;
     const wasCompleted = completed.current;
@@ -344,7 +356,7 @@ function SynchronizedPlayer({ data, sourceUrl, inline, onPlaybackStarted, onRetr
         return;
       }
       if (inline && space && target.matches('button, select')) return;
-      if (space || ['f', 'm', 'c'].includes(key)) {
+      if (space || key === 'f' || key === 'c' || (key === 'm' && !phone)) {
         event.preventDefault(); event.stopPropagation();
         if (event.repeat) return;
         lastInput.current = 'keyboard';
@@ -352,7 +364,7 @@ function SynchronizedPlayer({ data, sourceUrl, inline, onPlaybackStarted, onRetr
         return;
       }
       if (target.matches('input, select, button')) return;
-      if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(key)) {
+      if (key === 'arrowleft' || key === 'arrowright' || (!phone && (key === 'arrowup' || key === 'arrowdown'))) {
         event.preventDefault(); revealControls();
         if (key === 'arrowleft' || key === 'arrowright') controller.current?.seek(Math.max(0, Math.min(duration, position.current + (key === 'arrowleft' ? -5 : 5))));
         else {
@@ -374,12 +386,14 @@ function SynchronizedPlayer({ data, sourceUrl, inline, onPlaybackStarted, onRetr
 
   useEffect(() => {
     revealControls();
-    if (!mediaReady || controlsFocused || scrubbing || settingsOpen || error || buffering || (!playing && pointerInside)) return;
+    if (mini || !mediaReady || controlsFocused || scrubbing || settingsOpen || error || buffering || (!playing && pointerInside)) return;
     const interval = window.setInterval(() => {
       if (Date.now() - activity.current >= 2500) { setControlsVisible(false); setPreviewTime(null); }
     }, 250);
     return () => window.clearInterval(interval);
-  }, [mediaReady, playing, controlsFocused, scrubbing, settingsOpen, pointerInside, error, buffering]);
+  }, [mini, mediaReady, playing, controlsFocused, scrubbing, settingsOpen, pointerInside, error, buffering]);
+
+  useEffect(() => { if (mini) setSettingsOpen(false); }, [mini]);
 
   useEffect(() => {
     const update = () => setFullscreen(document.fullscreenElement === playerArea.current);
@@ -466,7 +480,7 @@ function SynchronizedPlayer({ data, sourceUrl, inline, onPlaybackStarted, onRetr
       if (follower && follower.readyState >= 1 && Math.abs(follower.currentTime - master.currentTime) > 0.3) follower.currentTime = master.currentTime;
     });
     listen(master, 'ended', () => { wanted.current = false; pause(); setBuffering(false); });
-    master.muted = mutedRef.current; master.volume = loudness.current; master.src = audioUrl;
+    master.muted = !phone && mutedRef.current; master.volume = phone ? 1 : loudness.current; master.src = audioUrl;
     if (follower && slidesUrl) { follower.muted = true; follower.src = slidesUrl; }
     videos.forEach(video => video.load());
     return () => {
@@ -491,8 +505,9 @@ function SynchronizedPlayer({ data, sourceUrl, inline, onPlaybackStarted, onRetr
     setPreviewTime(Math.max(0, Math.min(duration, (event.clientX - bounds.left - 8) / Math.max(1, bounds.width - 16) * duration)));
   };
   return <div>
-    <div ref={playerArea} data-player-layout={layout} data-expanded={expanded || undefined} className="player-stage bg-black" tabIndex={0} role="group" aria-label={t('player.controls')}
-      aria-keyshortcuts="Space f m c ArrowLeft ArrowRight" onClickCapture={event => {
+    <div ref={playerArea} data-player-layout={layout} data-expanded={expanded || undefined} data-phone={phone || undefined}
+      data-mini-player={mini || undefined} className="player-stage bg-black" tabIndex={0} role="group" aria-label={t('player.controls')}
+      aria-keyshortcuts={phone ? 'Space f c ArrowLeft ArrowRight' : 'Space f m c ArrowLeft ArrowRight'} onClickCapture={event => {
         if (ignoreCanvasClick.current && (event.detail !== 0 || (event.nativeEvent as PointerEvent).pointerType)) { ignoreCanvasClick.current = false; event.preventDefault(); event.stopPropagation(); }
       }} onClick={event => {
         if ((event.target as Element).closest('.player-control-surface, .player-settings-popover')) return;
@@ -599,7 +614,7 @@ function SynchronizedPlayer({ data, sourceUrl, inline, onPlaybackStarted, onRetr
         <div className="player-toolbar">
           <button type="button" onClick={togglePlayback} aria-label={t(playing || buffering ? 'player.pause' : 'player.play')} aria-keyshortcuts="Space" className={overlayButton}>
             {playing || buffering ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}</button>
-          <button type="button" aria-label={t(muted || volume === 0 ? 'player.unmute' : 'player.mute')} aria-pressed={muted || volume === 0} aria-keyshortcuts="m" className={overlayButton} onClick={toggleMute}>
+          {!phone && <><button type="button" aria-label={t(muted || volume === 0 ? 'player.unmute' : 'player.mute')} aria-pressed={muted || volume === 0} aria-keyshortcuts="m" className={overlayButton} onClick={toggleMute}>
             <SpeakerIcon volume={volume} muted={muted || volume === 0} /></button>
           <label className="player-volume" title={t('player.volume')}><span className="sr-only">{t('player.volume')}</span>
             <span className="player-volume-bar" aria-hidden="true" style={{ background: `linear-gradient(to right, var(--accent) ${(muted ? 0 : volume) * 100}%, rgb(255 255 255 / .3) ${(muted ? 0 : volume) * 100}%)` }} />
@@ -608,7 +623,7 @@ function SynchronizedPlayer({ data, sourceUrl, inline, onPlaybackStarted, onRetr
               if (value > 0) { lastVolume.current = value; mutedRef.current = false; setMuted(false); }
               if (audio.current) { audio.current.volume = value; audio.current.muted = mutedRef.current; }
               remember({ volume: value, muted: mutedRef.current });
-            }} /></label>
+            }} /></label></>}
           <label className="min-w-0"><span className="sr-only">{t('player.speed')}</span><select value={rate} className="player-speed" onChange={event => {
             const value = Number(event.target.value); setRate(value); speed.current = value; remember({ rate: value });
             if (lastInput.current === 'pointer') setControlsFocused(false);
