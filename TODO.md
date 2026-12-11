@@ -18,7 +18,7 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
 
 ## Sidebar and navigation
 
-- [ ] Add subtle animations for pin/unpin icons in the sidebar and content views (respecting reduced-motion preferences).
+- [x] Animate pinning with a diagonal resting position and show an unpin slash on hover, with reduced-motion support.
 - [ ] Support sidebar sections with customisable colours/backgrounds. When creating a new section, spawn it in view and/or scroll/jump to its position so it is immediately visible, and consider a minimal/compact view on the left to make drag-and-drop reordering easier.
 
 ## Unisport integration (in progress)
@@ -622,6 +622,7 @@ Design and retained stream findings: [`docs/PODCAST_PLAYER.md`](docs/PODCAST_PLA
 - [x] Show podcast controls and an indeterminate video loading indicator before playback is ready.
 - [x] Improve recording thumbnails and details, count watched coverage, and handle unavailable ILIAS series.
 - [x] Use a portrait miniplayer, a landscape recording details pane, and system volume on phones.
+- [x] Open podcast pins in the in-app dialog and keep quality and subtitle controls visible in the phone miniplayer.
 
 - [ ] Validate authenticated playback after renewing the expired local ILIAS session, and verify real iOS Safari / Android Chrome playback. CDN byte-range checks and local Chromium decoding pass; these do not replace live account/device acceptance.
 

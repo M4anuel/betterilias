@@ -61,8 +61,8 @@ function PlayerSkeleton({ phone, mini }: { phone: boolean; mini: boolean }) {
   return <div className="player-stage" data-player-skeleton data-phone={phone || undefined} data-mini-player={mini || undefined}>
     <PlayerLoading />
     <div className="player-top-controls" inert aria-hidden="true">
-      {playerLayouts.map(mode => <span key={mode} className={`${overlayButton} ${preferences.layout === mode ? 'bg-white/20' : ''}`}><LayoutIcon mode={mode} /></span>)}
-      <span className={overlayButton}><ArrowLeftRight className="size-5" /></span>
+      {playerLayouts.map(mode => <span key={mode} className={`player-layout-control ${overlayButton} ${preferences.layout === mode ? 'bg-white/20' : ''}`}><LayoutIcon mode={mode} /></span>)}
+      <span className={`player-layout-control ${overlayButton}`}><ArrowLeftRight className="size-5" /></span>
       <span className="flex-1" />
       <span className={overlayButton}><Captions className="size-5" /></span>
       <span className={overlayButton}><Settings2 className="size-5" /></span>
@@ -393,8 +393,6 @@ function SynchronizedPlayer({ data, sourceUrl, inline, phone, miniPlayer, onPlay
     return () => window.clearInterval(interval);
   }, [mini, mediaReady, playing, controlsFocused, scrubbing, settingsOpen, pointerInside, error, buffering]);
 
-  useEffect(() => { if (mini) setSettingsOpen(false); }, [mini]);
-
   useEffect(() => {
     const update = () => setFullscreen(document.fullscreenElement === playerArea.current);
     document.addEventListener('fullscreenchange', update);
@@ -546,13 +544,13 @@ function SynchronizedPlayer({ data, sourceUrl, inline, phone, miniPlayer, onPlay
         onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setControlsFocused(false); }}
         onKeyDownCapture={() => setControlsFocused(true)}>
         {slidesStream && <>
-          <div role="group" aria-label={t('player.layout')} className="flex">
+          <div role="group" aria-label={t('player.layout')} className="player-layout-control flex">
             {playerLayouts.map(mode => <button type="button" key={mode} aria-pressed={layout === mode}
               aria-label={t(mode === 'inset' ? 'player.inset' : mode === 'split' ? 'player.split' : 'player.single')}
               title={t(mode === 'inset' ? 'player.inset' : mode === 'split' ? 'player.split' : 'player.single')}
               className={`${overlayButton} ${layout === mode ? 'bg-white/20' : ''}`} onClick={() => { setLayout(mode); remember({ layout: mode }); closeSettings(false); }}><LayoutIcon mode={mode} /></button>)}
           </div>
-          <button type="button" className={overlayButton} aria-label={t('player.swap')} title={t('player.swap')} onClick={() => { setSwapped(!swapped); remember({ swapped: !swapped }); }}><ArrowLeftRight className="h-5 w-5" /></button>
+          <button type="button" className={`player-layout-control ${overlayButton}`} aria-label={t('player.swap')} title={t('player.swap')} onClick={() => { setSwapped(!swapped); remember({ swapped: !swapped }); }}><ArrowLeftRight className="h-5 w-5" /></button>
         </>}
         <span className="flex-1" />
         <button type="button" className={overlayButton} aria-label={t('player.captions')} title={t(data.captions?.length ? 'player.captions' : 'player.no_captions')}

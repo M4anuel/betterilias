@@ -7,7 +7,7 @@ import { useConnectionRetry } from './lib/connection';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
 import { SidebarResizer, SIDEBAR_MIN_WIDTH, SIDEBAR_COLLAPSE_WIDTH } from './components/SidebarResizer';
-import { SidebarPin, SidebarPinsProvider } from './lib/sidebarPins';
+import { podcastPinRefId, SidebarPin, SidebarPinsProvider } from './lib/sidebarPins';
 import { WorkspaceWidth } from './lib/workspaceWidth';
 import { SemesterView } from './components/SemesterView';
 import { LandingView } from './components/LandingView';
@@ -24,6 +24,7 @@ import { NicknameModal } from './components/NicknameModal';
 import { ExtensionInfoModal } from './components/ExtensionInfoModal';
 import { ProfileSettingsModal } from './components/ProfileSettingsModal';
 import { ConfirmModal } from './components/ConfirmModal';
+import { PodcastModal } from './components/PodcastModal';
 import { CustomizationSyncDialog } from './components/CustomizationSyncDialog';
 import { DownloadProgressBar } from './components/DownloadProgressBar';
 import { NotificationToast, ChangeNotification } from './components/NotificationToast';
@@ -179,6 +180,12 @@ export const App: React.FC = () => {
   }, []);
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
   const mobileNavigation = useRef<HTMLDialogElement>(null);
+  const [pinnedPodcast, setPinnedPodcast] = useState<{ refId: string; title: string; courseTitle: string } | null>(null);
+  useEffect(() => {
+    const close = () => setPinnedPodcast(null);
+    window.addEventListener('betterilias-session-changed', close);
+    return () => window.removeEventListener('betterilias-session-changed', close);
+  }, []);
   useEffect(() => {
     const dialog = mobileNavigation.current;
     if (isMobile && mobileNavigationOpen) dialog?.showModal();
@@ -1235,6 +1242,13 @@ export const App: React.FC = () => {
   const effectiveMaterialsData = isMatchingContainer ? materialsData : null;
 
   const navigatePin = async (pin: SidebarPin) => {
+    const podcastRefId = podcastPinRefId(pin);
+    if (podcastRefId) {
+      mobileNavigation.current?.close();
+      setMobileNavigationOpen(false);
+      setPinnedPodcast({ refId: podcastRefId, title: pin.title, courseTitle: cache.getDisplayName(pin.courseId, pin.courseTitle) });
+      return;
+    }
     if (!await navigationGuard.confirmNavigation()) return;
     const url = new URL(pin.href, location.href);
     const courseId = url.searchParams.get('course');
@@ -1477,6 +1491,7 @@ export const App: React.FC = () => {
       />
 
       {/* Global Confirmation & Alert Dialog */}
+      {pinnedPodcast && <PodcastModal key={pinnedPodcast.refId} {...pinnedPodcast} onClose={() => setPinnedPodcast(null)} />}
       <ConfirmModal />
 
       {/* Cross-Device Customization Sync Prompt */}

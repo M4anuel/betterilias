@@ -5,7 +5,7 @@ import { CourseItem, SidebarDefaultNavItem } from '../types';
 import { cache } from '../lib/cache';
 import { CourseAssignmentTarget, useCourseAssignmentTargets } from '../lib/courseTree';
 import { CourseIcon } from './CourseIcon';
-import { SidebarPin, activeSidebarPin, useSidebarPins } from '../lib/sidebarPins';
+import { SidebarPin, activeSidebarPin, podcastPinRefId, useSidebarPins } from '../lib/sidebarPins';
 import { SidebarPinButton } from './SidebarPinButton';
 import { SIDEBAR_COLLAPSED_WIDTH } from './SidebarResizer';
 import { getSemesterOption } from '../lib/semesterUtils';
@@ -148,16 +148,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {!isCollapsed && pins.filter(pin => pin.courseId === course.ref_id).map(pin => {
           const active = activePin?.id === pin.id;
           const external = new URL(pin.href, location.href).origin !== location.origin;
+          const pinClass = 'sidebar-pin-link flex min-h-11 min-w-0 flex-1 items-center rounded-lg px-2 text-left text-xs text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-[var(--accent)]';
           return <div key={pin.id} className="ml-5 flex min-w-0 items-center border-l border-slate-200 pl-1 dark:border-slate-700">
-            <a href={pin.href} title={pin.title} aria-current={active ? 'page' : undefined}
+            {podcastPinRefId(pin) ? <button type="button" title={pin.title} aria-haspopup="dialog" className={pinClass} onClick={() => onSelectPin(pin)}>
+              <span className="truncate">{pin.title}</span>
+            </button> : <a href={pin.href} title={pin.title} aria-current={active ? 'page' : undefined}
               target={external ? '_blank' : undefined} rel={external ? 'noreferrer' : undefined}
               style={active ? selectedStyle : undefined}
-              className="sidebar-pin-link flex min-h-11 min-w-0 flex-1 items-center rounded-lg px-2 text-xs text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+              className={pinClass}
               onClick={event => {
                 if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                 if (new URL(pin.href, location.href).origin !== location.origin) return;
                 event.preventDefault(); onSelectPin(pin);
-              }}><span className="truncate">{pin.title}</span></a>
+              }}><span className="truncate">{pin.title}</span></a>}
             <SidebarPinButton pin={pin} sidebar />
           </div>;
         })}
