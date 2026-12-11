@@ -17,11 +17,14 @@ import {
   List,
   PanelLeftClose,
   PanelLeftOpen,
+  PanelTopClose,
+  PanelTopOpen,
 } from 'lucide-react';
 import { PodcastEpisode, PodcastSeriesResponse } from '../types';
 import { api } from '../lib/api';
 import { cache } from '../lib/cache';
-import { PodcastPlayer } from './PodcastPlayer';
+import { PODCAST_PHONE_QUERY, PodcastPlayer } from './PodcastPlayer';
+import { useMediaQuery } from '../lib/useMediaQuery';
 import {
   readLastPodcast, readPodcastView, readRecordingSort, RecordingSort,
   writeLastPodcast, writePodcastView, writeRecordingSort,
@@ -69,7 +72,8 @@ function PodcastDetails({ episode, headingId }: { episode: PodcastEpisode; headi
     ['recordings.location', episode.location],
   ] as const).filter(([, value]) => value?.trim());
 
-  return <div className="mt-3 space-y-3 break-words rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+  return <div tabIndex={headingId ? 0 : undefined} aria-labelledby={headingId} role={headingId ? 'group' : undefined}
+    className="podcast-details mt-3 space-y-3 break-words rounded-xl border border-slate-200 bg-white p-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] dark:border-slate-700 dark:bg-slate-900">
     {headingId ? <h3 id={headingId} className="text-base font-semibold leading-snug">{episode.title}</h3>
       : <p className="text-base font-semibold leading-snug">{episode.title}</p>}
     {fields.length > 0 && <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-x-4 gap-y-3 text-sm">
@@ -97,6 +101,9 @@ export const PodcastModal: React.FC<PodcastModalProps> = ({
   const [scope] = useState(() => cache.getSessionId());
   const [view, setView] = useState(() => readPodcastView(scope));
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const phone = useMediaQuery(PODCAST_PHONE_QUERY);
+  const portrait = useMediaQuery('(orientation: portrait)');
+  const miniPlayer = phone && portrait && sidebarOpen;
   const [selectedId, setSelectedId] = useState(() => readLastPodcast(scope, refId));
   const [listEpisode, setListEpisode] = useState<PodcastEpisode | null>(null);
   const [, refreshProgress] = useState(0);
@@ -185,7 +192,7 @@ export const PodcastModal: React.FC<PodcastModalProps> = ({
 
   const episodes = series?.episodes || [];
   const selected = episodes.find(ep => ep.id === selectedId && ep.status === 'available' && ep.stream_url);
-  useEffect(() => { if (playerPane.current) playerPane.current.scrollTop = 0; }, [selected?.id, split]);
+  useEffect(() => { if (playerPane.current) playerPane.current.scrollTop = 0; }, [selected?.id, split, sidebarOpen]);
   const rememberPlayback = (id: string, playbackScope: string | null) => {
     writeLastPodcast(playbackScope, refId, id);
     if (!split) setSelectedId(id);
@@ -264,7 +271,7 @@ export const PodcastModal: React.FC<PodcastModalProps> = ({
           </div>
         )}
 
-        {series && <div role="group" aria-label={t('recordings.sort_by')} className="flex items-center justify-end gap-1.5 border-b border-slate-100 bg-white px-4 py-1 dark:border-slate-800 dark:bg-slate-900">
+        {series && <div role="group" aria-label={t('recordings.sort_by')} className="podcast-sort-controls flex items-center justify-end gap-1.5 border-b border-slate-100 bg-white px-4 py-1 dark:border-slate-800 dark:bg-slate-900">
           <button type="button" role="switch" aria-label={t('recordings.sort_by')} aria-checked={sort.field === 'date'} aria-describedby={dateHintId}
             onClick={() => changeSort({ ...sort, field: sort.field === 'date' ? 'title' : 'date' })}
             className="flex min-h-11 items-center gap-2 rounded-lg px-1 text-xs text-slate-600 focus-visible:outline-2 focus-visible:outline-[var(--accent)] dark:text-slate-300">
@@ -272,7 +279,7 @@ export const PodcastModal: React.FC<PodcastModalProps> = ({
             <span aria-hidden="true" className={`relative h-6 w-10 shrink-0 rounded-full ${sort.field === 'date' ? 'bg-[var(--accent)]' : 'bg-slate-500 dark:bg-slate-600'}`}>
               <span className={`absolute top-1 size-4 rounded-full bg-white shadow-sm transition-[left] motion-reduce:transition-none ${sort.field === 'date' ? 'left-1' : 'left-5'}`} />
             </span>
-            <span aria-hidden="true" className={sort.field === 'title' ? 'font-bold text-slate-900 dark:text-white' : undefined}>{t('recordings.title')}</span>
+            <span aria-hidden="true" className={`whitespace-nowrap ${sort.field === 'title' ? 'font-bold text-slate-900 dark:text-white' : ''}`}>{t('recordings.title')}</span>
           </button>
           <button type="button" aria-label={t('recordings.direction')} aria-pressed={sort.direction === 'asc'} title={t(sort.direction === 'asc' ? 'recordings.ascending' : 'recordings.descending')}
             onClick={() => changeSort({ ...sort, direction: sort.direction === 'asc' ? 'desc' : 'asc' })}
@@ -378,32 +385,27 @@ export const PodcastModal: React.FC<PodcastModalProps> = ({
                           </div>
                         )}
 
-                      </div>
-                      {isRecorded && (fraction > 0 || progress?.completed) && (
-                        <div
-                          role="progressbar"
-                          aria-valuenow={progressPercent}
-                          aria-valuemin={0}
-                          aria-valuemax={100}
-                          aria-label={progress?.completed ? t('recordings.watched') : t('recordings.progress', { percent: progressPercent })}
-                          className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"
-                        >
+                        {isRecorded && (fraction > 0 || progress?.completed) && (
                           <div
-                            className="h-full bg-[var(--accent)] transition-[width] duration-200 motion-reduce:transition-none"
-                            style={{ width: `${progressPercent}%` }}
-                          />
-                        </div>
-                      )}
+                            role="progressbar"
+                            aria-valuenow={progressPercent}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-label={progress?.completed ? t('recordings.watched') : t('recordings.progress', { percent: progressPercent })}
+                            className="pointer-events-none absolute inset-x-0 bottom-0 h-1.5 overflow-hidden bg-black/60"
+                          >
+                            <div
+                              className="h-full bg-[var(--accent)] transition-[width] duration-200 motion-reduce:transition-none"
+                              style={{ width: `${progressPercent}%` }}
+                            />
+                          </div>
+                        )}
+                      </div>
                     </div>
 
                     {card ? (
                       <div className="min-w-0 flex-1 space-y-1">
                         <h3 className="break-words text-sm font-bold leading-snug">{card.title}</h3>
-                        {ep.presenter && <p className="flex flex-wrap gap-x-2 text-xs text-slate-600 dark:text-slate-300">
-                          {ep.presenter.split(/\s*[,;\n]\s*/).filter(Boolean).map((name, index) => (
-                            <span key={index} className="max-w-full break-words">{name}</span>
-                          ))}
-                        </p>}
                         {card.date && <p className="text-xs tabular-nums text-slate-600 dark:text-slate-400">{card.date}</p>}
                         {playable && <button type="button"
                           aria-label={t('recordings.play_named', { title: [card.title, card.date].filter(Boolean).join(', ') })}
@@ -476,11 +478,14 @@ export const PodcastModal: React.FC<PodcastModalProps> = ({
   return (
     <DialogShell title={series?.title || title} onRequestClose={onClose} dismissOnBackdrop size="large"
       className={`podcast-series-dialog ${split && !series?.unavailable ? 'podcast-series-split' : 'podcast-series-list'}`}
+      data-podcast-phone={phone || undefined} data-podcast-mini={miniPlayer || undefined} data-recording-list-open={sidebarOpen}
       bodyClassName="podcast-series-body !p-0"
       headerActions={!series?.unavailable && <div className="flex shrink-0 items-center gap-1">
         {split && <IconButton variant="ghost" label={t(sidebarOpen ? 'recordings.hide_sidebar' : 'recordings.show_sidebar')}
           aria-expanded={sidebarOpen} aria-controls={sidebarId} onClick={() => setSidebarOpen(open => !open)}>
-          {sidebarOpen ? <PanelLeftClose size={20} aria-hidden="true" /> : <PanelLeftOpen size={20} aria-hidden="true" />}
+          {phone && portrait
+            ? (sidebarOpen ? <PanelTopClose size={20} aria-hidden="true" /> : <PanelTopOpen size={20} aria-hidden="true" />)
+            : (sidebarOpen ? <PanelLeftClose size={20} aria-hidden="true" /> : <PanelLeftOpen size={20} aria-hidden="true" />)}
         </IconButton>}
         <IconButton variant="ghost" label={t(split ? 'recordings.list_view' : 'recordings.split_view')} onClick={selectView}>
           {split ? <List size={20} aria-hidden="true" /> : <Columns2 size={20} aria-hidden="true" />}
@@ -492,15 +497,17 @@ export const PodcastModal: React.FC<PodcastModalProps> = ({
           <p>{t('recordings.unavailable_hint')}</p>
         </div>
       ) : sidebar}
-      {split && !series?.unavailable && <section ref={playerPane} aria-labelledby={playerHeadingId} tabIndex={selected ? 0 : undefined} className="podcast-player-pane focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]">
+      {split && !series?.unavailable && <section ref={playerPane} aria-label={selected?.title || t('recordings.player')} tabIndex={selected ? 0 : undefined} className="podcast-player-pane focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]">
         {selected?.stream_url ? (
           <>
-            <PodcastPlayer key={selected.id} url={selected.stream_url} title={selected.title}
-              onPlaybackStarted={playbackScope => rememberPlayback(selected.id, playbackScope)} />
-            <PodcastDetails episode={selected} headingId={playerHeadingId} />
+            <div className="min-w-0">
+              <PodcastPlayer key={selected.id} url={selected.stream_url} title={selected.title} miniPlayer={miniPlayer}
+                onPlaybackStarted={playbackScope => rememberPlayback(selected.id, playbackScope)} />
+            </div>
+            {(!phone || !sidebarOpen) && <PodcastDetails episode={selected} headingId={playerHeadingId} />}
           </>
         ) : (
-          <div className="player-stage grid place-content-center justify-items-center gap-3 bg-slate-100 p-4 text-center dark:bg-slate-950">
+          <div className="podcast-empty-player player-stage grid place-content-center justify-items-center gap-3 bg-slate-100 p-4 text-center dark:bg-slate-950">
             <Play aria-hidden="true" className="size-8 text-slate-500 dark:text-slate-400" />
             <h3 id={playerHeadingId} className="text-sm font-semibold">{t('recordings.no_selection')}</h3>
           </div>
