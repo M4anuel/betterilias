@@ -255,3 +255,22 @@ def test_account_connection_tracking_and_refresh_sync(isolated_coord):
     owners = passkey_auth.pop_connection_owners('acc-xyz')
     assert set(owners) == {owner1, owner2}
     assert passkey_auth.pop_connection_owners('acc-xyz') == []
+
+
+def test_relink_if_passkeys_exist_only_links_when_passkey_present(isolated_coord):
+    enc = unisport_auth._encrypt_refresh('ref-relink')
+    assert passkey_auth.relink_if_passkeys_exist(
+        'acc-no-pk', subject='sub-1', affiliation='student@unibe.ch', name='No PK', refresh_token_enc=enc
+    ) is False
+
+    with passkey_auth.database() as db:
+        db.execute(
+            'INSERT INTO passkeys VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            ('cred-relink', 'acc-with-pk', 'With PK', 'Phone', 'PEM', -7, 0, '[]', 1.0, None),
+        )
+    assert passkey_auth.relink_if_passkeys_exist(
+        'acc-with-pk', subject='sub-2', affiliation='student@unibe.ch', name='With PK', refresh_token_enc=enc
+    ) is True
+    with passkey_auth.database() as db:
+        row = db.execute('SELECT subject, refresh_token_enc FROM passkey_tokens WHERE account_key=?', ('acc-with-pk',)).fetchone()
+    assert row == ('sub-2', enc)

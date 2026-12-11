@@ -322,6 +322,18 @@ def link_unisport_token(account_key: str, *, subject: str, affiliation: str | No
             (account_key, subject, affiliation, (name or '').strip()[:300] or None, refresh_token_enc, time.time()))
 
 
+def relink_if_passkeys_exist(account_key: str, *, subject: str, affiliation: str | None, name: str | None, refresh_token_enc: str | None) -> bool:
+    """Auto-relink an offline SWITCH token when an account with existing Passkeys reconnects via extension."""
+    if not account_key or not refresh_token_enc:
+        return False
+    with database() as db:
+        if not db.execute('SELECT 1 FROM passkeys WHERE account_key=?', (account_key,)).fetchone():
+            return False
+        db.execute('INSERT OR REPLACE INTO passkey_tokens VALUES (?, ?, ?, ?, ?, ?)',
+            (account_key, subject, affiliation, (name or '').strip()[:300] or None, refresh_token_enc, time.time()))
+    return True
+
+
 def clear_unisport_token(account_key: str) -> None:
     with database() as db:
         db.execute('DELETE FROM passkey_tokens WHERE account_key=?', (account_key,))
