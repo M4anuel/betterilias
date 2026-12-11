@@ -57,41 +57,39 @@ export function DiagnosticSettings() {
   }
 
   return (
-    <div className="space-y-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-      {/* Title with full width and info button */}
-      <div className="flex items-center justify-between gap-1.5">
-        <div className="flex items-center gap-1.5">
-          <label htmlFor="diagnostic-sharing" className="text-xs font-bold text-slate-700 dark:text-slate-300">
+    <div className="space-y-2">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div className="flex items-center gap-1">
+          <label htmlFor="diagnostic-sharing" className="text-sm font-bold text-slate-900 dark:text-slate-100">
             {t('reports.settings_title')}
           </label>
           <button
             type="button"
             onClick={() => setIsDetailsOpen(true)}
-            className="flex min-h-11 min-w-11 items-center justify-center rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition shrink-0 cursor-pointer"
+            className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition shrink-0 cursor-pointer"
             aria-label={t('reports.details')}
             title={t('reports.details')}
           >
             <Info className="h-3.5 w-3.5" />
           </button>
         </div>
+
+        <select
+          id="diagnostic-sharing"
+          aria-label={t('reports.sharing')}
+          disabled={loading || busy || !disclosure}
+          value={mode}
+          onChange={event => void change(event.target.value as ReportingMode)}
+          className="min-h-11 w-full sm:w-56 shrink-0 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-base md:text-xs text-slate-800 dark:text-slate-200 focus:border-[#0AACA5] focus:outline-hidden transition cursor-pointer"
+        >
+          <option value="ask">{t('reports.mode_ask')}</option>
+          <option value="always" disabled={!disclosure?.available}>{t('reports.mode_always')}</option>
+          <option value="never">{t('reports.mode_never')}</option>
+        </select>
       </div>
 
-      {/* Full width dropdown */}
-      <select
-        id="diagnostic-sharing"
-        aria-label={t('reports.sharing')}
-        disabled={loading || busy || !disclosure}
-        value={mode}
-        onChange={event => void change(event.target.value as ReportingMode)}
-        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-800 dark:text-slate-200 focus:border-[#0AACA5] focus:outline-hidden transition cursor-pointer"
-      >
-        <option value="ask">{t('reports.mode_ask')}</option>
-        <option value="always" disabled={!disclosure?.available}>{t('reports.mode_always')}</option>
-        <option value="never">{t('reports.mode_never')}</option>
-      </select>
-
       {/* Short description */}
-      <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+      <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
         {t('reports.settings_hint')}
       </p>
 

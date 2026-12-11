@@ -171,57 +171,57 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
       title={t('profile.title')}
       description={t('profile.subtitle')}
     >
-      <div className="space-y-6">
+      <div className="space-y-4">
         {/* 1. Account & Connection */}
-        <section aria-labelledby="profile-account-heading" className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0AACA5]/15 text-[#0AACA5]">
-                <User className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <div className="min-w-0">
-                <h3 id="profile-account-heading" className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                  {isAuthenticated ? (userName || t('Angemeldet')) : t('Nicht angemeldet')}
-                </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-400">
-                  {isAuthenticated ? t('profile.connected_hint') : t('profile.disconnected_hint')}
-                </p>
-              </div>
+        <section aria-labelledby="profile-account-heading" className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-800/40 space-y-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0AACA5]/15 text-[#0AACA5]">
+              <User className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <h3 id="profile-account-heading" className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                {isAuthenticated ? (userName || t('Angemeldet')) : t('Nicht angemeldet')}
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                {isAuthenticated ? t('profile.connected_hint') : t('profile.disconnected_hint')}
+              </p>
             </div>
           </div>
 
           {unibeConn?.phase === 'connected' && Array.isArray(unibeConn.affiliations) && unibeConn.affiliations.length > 0 && (
             <div className="border-t border-slate-200/80 pt-3 dark:border-slate-700/80 space-y-2">
-              <label htmlFor="profile-affiliation-select" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                {t('unisport.affiliation')}
-              </label>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <select
-                  id="profile-affiliation-select"
-                  value={selectedAffiliation}
-                  onChange={e => setSelectedAffiliation(e.target.value)}
-                  disabled={affiliationBusy}
-                  className="min-h-11 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-base md:text-xs text-slate-900 focus:border-[#0AACA5] focus:outline-hidden dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                >
-                  {unibeConn.affiliations.map(item => {
-                    const idx = item.lastIndexOf('@');
-                    const shortLabel = idx >= 0 && idx < item.length - 1 ? item.slice(idx + 1) : item;
-                    return (
-                      <option key={item} value={item}>
-                        {shortLabel}
-                      </option>
-                    );
-                  })}
-                </select>
-                <button
-                  type="button"
-                  disabled={affiliationBusy || !selectedAffiliation}
-                  onClick={() => void handleAffiliationApply()}
-                  className="min-h-11 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60 transition dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200 cursor-pointer shrink-0"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${affiliationBusy ? 'animate-spin' : ''}`} aria-hidden="true" />
-                  <span>{affiliationBusy ? t('profile.affiliation_applying') : t('profile.affiliation_apply')}</span>
-                </button>
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <label htmlFor="profile-affiliation-select" className="text-xs font-semibold text-slate-700 dark:text-slate-300 shrink-0">
+                  {t('unisport.affiliation')}
+                </label>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:justify-end">
+                  <select
+                    id="profile-affiliation-select"
+                    value={selectedAffiliation}
+                    onChange={e => setSelectedAffiliation(e.target.value)}
+                    disabled={affiliationBusy}
+                    className="min-h-11 w-full sm:w-48 rounded-xl border border-slate-200 bg-white px-3 py-2 text-base md:text-xs text-slate-900 focus:border-[#0AACA5] focus:outline-hidden dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  >
+                    {unibeConn.affiliations.map(item => {
+                      const idx = item.lastIndexOf('@');
+                      const shortLabel = idx >= 0 && idx < item.length - 1 ? item.slice(idx + 1) : item;
+                      return (
+                        <option key={item} value={item}>
+                          {shortLabel}
+                        </option>
+                      );
+                    })}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={affiliationBusy || !selectedAffiliation}
+                    onClick={() => void handleAffiliationApply()}
+                    className="min-h-11 w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60 transition dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200 cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${affiliationBusy ? 'animate-spin' : ''}`} aria-hidden="true" />
+                    <span>{affiliationBusy ? t('profile.affiliation_applying') : t('profile.affiliation_apply')}</span>
+                  </button>
+                </div>
               </div>
               {affiliationMessage && (
                 <p
@@ -238,16 +238,18 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
         </section>
 
         {/* 2. Passkeys */}
-        <section aria-labelledby="profile-passkeys-heading" className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
-          <div className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4 text-[#0AACA5]" aria-hidden="true" />
-            <h3 id="profile-passkeys-heading" className="text-sm font-bold text-slate-900 dark:text-slate-100">
-              {t('passkeys.title')}
-            </h3>
+        <section aria-labelledby="profile-passkeys-heading" className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-800/40 space-y-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <KeyRound className="h-4 w-4 text-[#0AACA5] shrink-0" aria-hidden="true" />
+              <h3 id="profile-passkeys-heading" className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                {t('passkeys.title')}
+              </h3>
+            </div>
+            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+              {t('passkeys.description')}
+            </p>
           </div>
-          <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-            {t('passkeys.description')}
-          </p>
 
           {!supported ? (
             <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
@@ -266,7 +268,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                 }}
                 className="space-y-2"
               >
-                <div className="flex flex-col sm:flex-row gap-2">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                   <input
                     type="text"
                     value={label}
@@ -274,25 +276,27 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                     maxLength={80}
                     aria-label={t('passkeys.label_placeholder')}
                     placeholder={t('passkeys.label_placeholder')}
-                    className="min-h-11 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-base md:text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0AACA5] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="min-h-11 w-full sm:flex-1 sm:max-w-xs rounded-xl border border-slate-200 bg-white px-3 py-2 text-base md:text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0AACA5] focus:outline-hidden dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                   />
-                  <button
-                    type="submit"
-                    disabled={busyPasskey}
-                    className="min-h-11 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0AACA5] px-4 py-2 text-xs font-bold text-white hover:bg-[#099891] disabled:opacity-60 transition cursor-pointer shrink-0"
-                  >
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                    <span>{busyPasskey ? t('passkeys.creating') : t('passkeys.add')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyPasskey}
-                    onClick={() => void handleRegister('hybrid')}
-                    className="min-h-11 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-60 transition dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 cursor-pointer shrink-0"
-                  >
-                    <QrCode className="h-4 w-4 text-[#0AACA5]" aria-hidden="true" />
-                    <span>{t('passkeys.add_phone_qr')}</span>
-                  </button>
+                  <div className="flex flex-col sm:flex-row gap-2 sm:ml-auto">
+                    <button
+                      type="submit"
+                      disabled={busyPasskey}
+                      className="min-h-11 w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0AACA5] px-4 py-2 text-xs font-bold text-white hover:bg-[#099891] disabled:opacity-60 transition cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      <Plus className="h-4 w-4" aria-hidden="true" />
+                      <span>{busyPasskey ? t('passkeys.creating') : t('passkeys.add')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyPasskey}
+                      onClick={() => void handleRegister('hybrid')}
+                      className="min-h-11 w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-60 transition dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      <QrCode className="h-4 w-4 text-[#0AACA5]" aria-hidden="true" />
+                      <span>{t('passkeys.add_phone_qr')}</span>
+                    </button>
+                  </div>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   {t('passkeys.phone_qr_hint')}
@@ -378,27 +382,31 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
         </section>
 
         {/* 3. Mobile Handoff */}
-        <MobileSessionShare isAuthenticated={isAuthenticated} />
+        <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+          <MobileSessionShare isAuthenticated={isAuthenticated} />
+        </div>
 
         {/* 4. Error Diagnostics */}
-        <DiagnosticSettings />
+        <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+          <DiagnosticSettings />
+        </div>
 
         {/* 5. Sign Out & SWITCH Token Revocation */}
         {isAuthenticated && (
-          <section aria-labelledby="profile-security-heading" className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+          <section aria-labelledby="profile-security-heading" className="rounded-2xl border border-red-200/80 bg-red-50/30 p-4 dark:border-red-900/40 dark:bg-red-950/15 space-y-3">
             <div className="flex items-center gap-2">
-              <ShieldAlert className="h-4 w-4 text-red-500" aria-hidden="true" />
+              <ShieldAlert className="h-4 w-4 text-red-500 shrink-0" aria-hidden="true" />
               <h3 id="profile-security-heading" className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 {t('profile.session_actions')}
               </h3>
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <button
                 type="button"
                 disabled={logoutBusy}
                 onClick={() => void handleLogout(false)}
-                className="min-h-11 flex-1 inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-60 transition dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                className="min-h-11 w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-60 transition dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <LogOut className="h-4 w-4" aria-hidden="true" />
                 <span>{t('profile.logout_device')}</span>
@@ -409,13 +417,13 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                   type="button"
                   disabled={logoutBusy}
                   onClick={() => setConfirmRevoke(true)}
-                  className="min-h-11 flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-red-50 px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60 transition dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950/60 cursor-pointer"
+                  className="min-h-11 w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-red-50 px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60 transition dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950/60 cursor-pointer shrink-0 whitespace-nowrap"
                 >
                   <ShieldAlert className="h-4 w-4" aria-hidden="true" />
                   <span>{t('profile.revoke_switch')}</span>
                 </button>
               ) : (
-                <div className="flex-1 rounded-xl border border-red-200 bg-red-50 p-3 dark:border-red-900/60 dark:bg-red-950/30 space-y-2">
+                <div className="w-full rounded-xl border border-red-200 bg-red-50 p-3 dark:border-red-900/60 dark:bg-red-950/30 space-y-2">
                   <p className="text-xs text-red-800 dark:text-red-200">
                     {t('profile.revoke_confirm_hint')}
                   </p>
@@ -424,7 +432,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                       type="button"
                       disabled={logoutBusy}
                       onClick={() => void handleLogout(true)}
-                      className="min-h-11 rounded-xl bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-60 cursor-pointer"
+                      className="min-h-11 rounded-xl bg-red-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-60 cursor-pointer"
                     >
                       {t('profile.revoke_confirm_button')}
                     </button>
@@ -432,7 +440,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                       type="button"
                       disabled={logoutBusy}
                       onClick={() => setConfirmRevoke(false)}
-                      className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+                      className="min-h-11 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
                     >
                       {t('Abbrechen')}
                     </button>
