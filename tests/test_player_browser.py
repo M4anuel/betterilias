@@ -188,6 +188,90 @@ def assert_spinner_between_controls(stage):
     assert spinner['y'] + spinner['height'] <= bottom['y']
 
 
+@pytest.mark.parametrize('width,height,language,scheme,motion', [
+    (320, 740, 'de', 'dark', 'reduce'), (390, 800, 'en', 'light', 'no-preference'),
+    (768, 850, 'de', 'light', 'reduce'), (1280, 900, 'en', 'dark', 'no-preference'),
+    (740, 360, 'en', 'light', 'no-preference'),
+])
+def test_podcast_pins_open_dialog_and_animate_on_pin(local_site, width, height, language, scheme, motion):
+    pw = pytest.importorskip('playwright.sync_api')
+    tr = json.loads((ROOT / 'locales' / f'{language}.json').read_text(encoding='utf-8')).__getitem__
+    legacy = dict(id='42:item:61', courseId='42', courseTitle='Test course', title='Old podcast',
+                  href='https://ilias.unibe.ch/ilias.php?baseClass=ilObjPluginDispatchGUI&cmd=forward&ref_id=61&forwardCmd=showContent')
+
+    def respond(route):
+        if urlparse(route.request.url).path == '/api/podcasts/61':
+            route.fulfill(json=dict(ref_id='61', title='Old podcast', unavailable=True,
+                                    total_episodes=0, recorded_count=0, scheduled_count=0, pages_available=[], episodes=[]))
+        else:
+            player_api(route)
+
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(headless=True, channel=os.environ.get('BETTERILIAS_BROWSER_CHANNEL'))
+        page = browser.new_page(viewport=dict(width=width, height=height), color_scheme=scheme, reduced_motion=motion)
+        page.add_init_script(f"""
+            localStorage.setItem('betterilias_session_id', 'synthetic-podcast-pin');
+            localStorage.setItem('betterilias_language', '{language}');
+            localStorage.setItem('betterilias_theme_mode', '{scheme}');
+            const key = 'betterilias_sidebar_pins_synthetic-podcast-pin';
+            if (!localStorage.getItem(key)) localStorage.setItem(key, {json.dumps(json.dumps([legacy]))});
+            window.pinAnimations = [];
+            const animate = Element.prototype.animate;
+            Element.prototype.animate = function(frames, options) {{
+                if (this.closest('.sidebar-pin-glyph')) window.pinAnimations.push(frames);
+                return animate.call(this, frames, options);
+            }};
+        """)
+        page.route('**/api/**', respond)
+        page.goto(local_site + '/?course=42')
+        course_page = page.url
+        main = page.locator('main')
+        title = 'Lecture recordings'
+        pin = main.get_by_role('button', name=tr('sidebar.pin').format(title=title), exact=True).first
+        unpin = main.get_by_role('button', name=tr('sidebar.unpin').format(title=title), exact=True).first
+        pin.click()
+        pw.expect(unpin).to_have_attribute('aria-pressed', 'true')
+        frames = page.evaluate('window.pinAnimations')
+        if motion == 'reduce':
+            assert not frames
+        else:
+            assert len(frames) == 1
+            assert 'translate(2px, -5px)' in frames[0][1]['transform']
+            assert frames[0][-1]['transform'] == 'rotate(35deg)'
+
+        nav = page.locator('#course-navigation')
+        def open_navigation():
+            if width < 1024:
+                page.get_by_role('button', name=tr('Sidebar umschalten'), exact=True).click()
+
+        open_navigation()
+        launcher = nav.get_by_role('button', name=title, exact=True)
+        pw.expect(launcher).to_have_attribute('aria-haspopup', 'dialog')
+        launcher.click()
+        dialog = page.get_by_role('dialog', name=title, exact=True)
+        pw.expect(dialog.get_by_text('Recording one', exact=True)).to_be_visible()
+        assert page.url == course_page
+        if width < 1024:
+            pw.expect(nav).not_to_have_attribute('open', '')
+        dialog.get_by_role('button', name=tr('Schliessen'), exact=True).click()
+        if width >= 1024:
+            pw.expect(launcher).to_be_focused()
+        open_navigation()
+        nav.get_by_role('button', name='Old podcast', exact=True).click()
+        old_dialog = page.get_by_role('dialog', name='Old podcast', exact=True)
+        pw.expect(old_dialog.get_by_text(tr('recordings.unavailable'), exact=True)).to_be_visible()
+        old_dialog.get_by_role('button', name=tr('Schliessen'), exact=True).click()
+
+        unpin.hover()
+        assert unpin.locator('.sidebar-pin-glyph').evaluate("e => getComputedStyle(e, '::after').content") == '""'
+        unpin.click()
+        pw.expect(pin).to_have_attribute('aria-pressed', 'false')
+        pw.expect(pin.locator('svg')).to_have_css('transform', 'none')
+        assert page.evaluate('window.pinAnimations') == frames
+        assert_no_overflow(page)
+        browser.close()
+
+
 @pytest.mark.parametrize('width,height,language,scheme', [
     (320, 740, 'de', 'dark'), (390, 800, 'en', 'light'), (430, 800, 'de', 'light'),
     (768, 850, 'en', 'dark'), (1280, 900, 'de', 'dark'), (568, 320, 'en', 'light'),
@@ -220,7 +304,7 @@ def test_split_recordings_sidebar_resume_accent_and_fullscreen(local_site, width
             route.fulfill(content_type='application/json', json=dict(ref_id='60', title='Lecture recordings',
                 total_episodes=2, recorded_count=2, scheduled_count=0, pages_available=[], episodes=[episode, bonus]))
         else:
-            player_api(route)
+            player_api(route, captions=True)
 
     with pw.sync_playwright() as p:
         browser = p.chromium.launch(headless=True, channel=os.environ.get('BETTERILIAS_BROWSER_CHANNEL'))
@@ -273,15 +357,13 @@ def test_split_recordings_sidebar_resume_accent_and_fullscreen(local_site, width
         skeleton = dialog.locator('[data-player-skeleton]')
         if phone and portrait:
             pw.expect(skeleton).to_have_attribute('data-mini-player', 'true')
-            pw.expect(skeleton.locator('.player-top-controls')).to_be_hidden()
-        else:
-            pw.expect(skeleton.locator('.player-top-controls[inert]')).to_be_visible()
+        pw.expect(skeleton.locator('.player-top-controls[inert]')).to_be_visible()
         pw.expect(skeleton.locator('.player-overlay[inert]').get_by_text('00:00 / --:--')).to_be_visible()
         pw.expect(skeleton.get_by_role('status')).to_have_text(tr('player.loading'))
         assert_spinner_between_controls(skeleton)
         assert skeleton.locator('.player-overlay').bounding_box()['y'] + skeleton.locator('.player-overlay').bounding_box()['height'] <= height
         stream_released = True
-        player_api(first_stream_request.pop())
+        player_api(first_stream_request.pop(), captions=True)
         stage = dialog.locator('[data-player-layout]')
         pw.expect(stage).to_be_visible()
         page.wait_for_function("document.querySelector('[data-stream=audio]')?.readyState >= 3")
@@ -297,6 +379,7 @@ def test_split_recordings_sidebar_resume_accent_and_fullscreen(local_site, width
         if phone and portrait:
             assert stage.bounding_box()['height'] <= 176
             assert stage.bounding_box()['y'] > height * .6
+            pw.expect(stage.get_by_role('button', name=tr('player.captions'), exact=True)).to_be_visible()
         if phone and not portrait:
             assert stage.evaluate('e => getComputedStyle(e).aspectRatio') == '16 / 9'
         if not portrait or width >= 768:
@@ -304,6 +387,18 @@ def test_split_recordings_sidebar_resume_accent_and_fullscreen(local_site, width
         assert stage.bounding_box()['y'] + stage.bounding_box()['height'] <= height
         assert_no_overflow(page)
         page.screenshot(path=f'.pytest_cache/podcast-split-{width}-{height}-{language}-{scheme}.png', animations='disabled')
+
+        if width == 320:
+            captions = stage.get_by_role('button', name=tr('player.captions'), exact=True)
+            captions.tap()
+            pw.expect(captions).to_have_attribute('aria-pressed', 'true')
+            stage.get_by_role('button', name=tr('player.settings'), exact=True).tap()
+            settings = stage.get_by_role('dialog', name=tr('player.settings'))
+            settings.get_by_role('combobox', name=tr('player.camera_quality')).select_option('0')
+            settings.get_by_role('combobox', name=tr('player.subtitle_language')).select_option('1')
+            settings.get_by_role('button', name=tr('Schliessen'), exact=True).tap()
+            page.wait_for_function("document.querySelector('[data-stream=audio]').currentSrc.endsWith('presenter-480.mp4') && document.querySelector('[data-stream=audio]').readyState>=3")
+            pw.expect(captions).to_have_attribute('aria-pressed', 'true')
 
         play = stage.get_by_role('button', name=tr('player.play'), exact=True)
         stage.get_by_role('combobox', name=tr('player.speed')).select_option('1.5')

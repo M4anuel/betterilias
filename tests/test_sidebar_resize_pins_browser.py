@@ -59,32 +59,33 @@ def test_sidebar_resize_pins_and_account_scope(local_site, language, scheme):
         assert card_pin.bounding_box()['x'] + card_pin.bounding_box()['width'] >= folder_card.bounding_box()['x'] + folder_card.bounding_box()['width'] - 16
         pw.expect(card_pin).to_have_css('cursor', 'pointer')
         grey_pin = card_pin.evaluate('e => getComputedStyle(e).color')
-        pw.expect(card_pin.locator('.pin-icon-rest.lucide-pin')).to_be_visible()
+        slash = lambda button: button.locator('.sidebar-pin-glyph').evaluate("e => getComputedStyle(e, '::after').content")
+        pw.expect(card_pin.locator('.lucide-pin')).to_be_visible()
         card_pin.hover()
-        pw.expect(card_pin.locator('.pin-icon-hover.lucide-pin')).to_be_visible()
+        assert slash(card_pin) == 'none'
         lit_pin = card_pin.evaluate('e => getComputedStyle(e).color')
         assert lit_pin != grey_pin
-        pw.expect(card_pin.locator('.pin-icon-rest')).not_to_be_visible()
         pw.expect(card_pin).to_have_attribute('aria-pressed', 'false')
         page.mouse.move(10, 10)
         card_pin.focus()
         page.keyboard.press('Tab'); page.keyboard.press('Shift+Tab')
         pw.expect(card_pin).to_be_focused()
-        pw.expect(card_pin.locator('.pin-icon-hover')).to_be_visible()
+        pw.expect(card_pin.locator('.lucide-pin')).to_be_visible()
         separator.focus()
         # Pin state stays lit; only a pinned hover previews the struck-through icon.
         card_pin.click()
         pinned_card = folder_card.get_by_role('button', name=tr('sidebar.unpin', title='Folder one'), exact=True)
         pw.expect(pinned_card).to_have_attribute('aria-pressed', 'true')
         page.mouse.move(10, 10)
-        pw.expect(pinned_card.locator('.pin-icon-rest.lucide-pin')).to_be_visible()
+        pw.expect(pinned_card.locator('.lucide-pin')).to_be_visible()
+        assert slash(pinned_card) == 'none'
         pw.expect(pinned_card).to_have_css('color', lit_pin)
         pinned_card.hover()
-        pw.expect(pinned_card.locator('.pin-icon-hover.lucide-pin-off')).to_be_visible()
+        assert slash(pinned_card) == '""'
         pinned_card.click()
         pw.expect(card_pin).to_have_attribute('aria-pressed', 'false')
         pw.expect(card_pin).to_have_css('color', grey_pin)
-        pw.expect(card_pin.locator('.pin-icon-rest.lucide-pin')).to_be_visible()
+        pw.expect(card_pin.locator('.lucide-pin')).to_have_css('transform', 'none')
         page.mouse.move(10, 10)
         card_pin.hover()
         pw.expect(card_pin).to_have_css('color', lit_pin)
@@ -92,14 +93,14 @@ def test_sidebar_resize_pins_and_account_scope(local_site, language, scheme):
         for title in ['Folder one', 'Exercises', 'Discussion forum', 'Materials']:
             pin(title).click()
             pw.expect(nav.get_by_role('link', name=title, exact=True)).to_be_visible()
-        pw.expect(nav.get_by_role('link', name='Discussion forum', exact=True)).to_have_attribute('href', 'https://ilias.unibe.ch/go/frm/300')
+        pw.expect(nav.get_by_role('link', name='Discussion forum', exact=True)).to_have_attribute('href', '?course=42&folder=300')
         pw.expect(selected).to_have_count(1)
         pw.expect(course_button).to_have_attribute('aria-current', 'page')
         unpin('Folder one').hover()
-        pw.expect(unpin('Folder one').locator('.pin-icon-hover.lucide-pin-off')).to_be_visible()
+        assert slash(unpin('Folder one')) == '""'
         pw.expect(unpin('Folder one')).to_have_attribute('aria-pressed', 'true')
         sidebar_unpin('Folder one').hover()
-        pw.expect(sidebar_unpin('Folder one').locator('.pin-icon-hover.lucide-pin-off')).to_be_visible()
+        assert slash(sidebar_unpin('Folder one')) == '""'
         pw.expect(sidebar_unpin('Folder one')).to_have_css('cursor', 'pointer')
         # Sidebar removal is deliberate, while content toggles remain immediate.
         sidebar_unpin('Folder one').click()

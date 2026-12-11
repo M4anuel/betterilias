@@ -33,7 +33,7 @@ import {
 } from 'lucide-react';
 import { CourseMaterialsResponse, MaterialItem, CourseContentBlock, CourseMembership, MembershipAction, ExerciseTab } from '../types';
 import { useCompactWorkspace } from '../lib/workspaceWidth';
-import { materialPin, courseHref } from '../lib/sidebarPins';
+import { materialPin, courseHref, isPodcastMaterial } from '../lib/sidebarPins';
 import { SidebarPinButton } from './SidebarPinButton';
 import { MobilePageHeader } from './MobilePageHeader';
 import { CourseIcon } from './CourseIcon';
@@ -1096,11 +1096,7 @@ export const CourseView: React.FC<CourseViewProps> = ({
     if (compact && item.item_type === 'fold') return renderMobileFolder(item);
     const isFile = item.item_type === 'file';
     const isFolder = item.item_type === 'fold';
-    const isPodcast =
-      !isFile &&
-      (item.item_type === 'mcst' ||
-        item.url.toLowerCase().includes('xoct') ||
-        item.url.toLowerCase().includes('/go/mcst/'));
+    const isPodcast = isPodcastMaterial(item);
     const isExercise =
       !isFile &&
       !isFolder &&
@@ -1289,11 +1285,7 @@ export const CourseView: React.FC<CourseViewProps> = ({
     if (compact && item.item_type === 'file') return renderItemRow(item);
     const isFile = item.item_type === 'file';
     const isFolder = item.item_type === 'fold';
-    const isPodcast =
-      !isFile &&
-      (item.item_type === 'mcst' ||
-        item.url.toLowerCase().includes('xoct') ||
-        item.url.toLowerCase().includes('/go/mcst/'));
+    const isPodcast = isPodcastMaterial(item);
     const isExercise =
       !isFile &&
       !isFolder &&
@@ -1385,11 +1377,7 @@ export const CourseView: React.FC<CourseViewProps> = ({
     if (compact && item.item_type === 'fold') return renderMobileFolder(item);
     const isFile = item.item_type === 'file';
     const isFolder = item.item_type === 'fold';
-    const isPodcast =
-      !isFile &&
-      (item.item_type === 'mcst' ||
-        item.url.toLowerCase().includes('xoct') ||
-        item.url.toLowerCase().includes('/go/mcst/'));
+    const isPodcast = isPodcastMaterial(item);
     const isExercise =
       !isFile &&
       !isFolder &&

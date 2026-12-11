@@ -8,6 +8,7 @@ export interface SidebarPin {
   courseTitle: string;
   title: string;
   href: string;
+  podcastRefId?: string;
 }
 
 const changed = 'betterilias-pins-changed';
@@ -42,6 +43,25 @@ export function courseHref(courseId: string, containerId = courseId, exerciseId?
   return `?${params}`;
 }
 
+export function isPodcastMaterial(item: MaterialItem): boolean {
+  return item.item_type !== 'file' && (item.item_type === 'mcst' || /xoct|\/go\/mcst\//i.test(item.url));
+}
+
+/** Existing pins used the provider URL, which may only identify the generic plugin. */
+export function podcastPinRefId(pin: SidebarPin): string | undefined {
+  if (typeof pin.podcastRefId === 'string' && /^\d+$/.test(pin.podcastRefId)) return pin.podcastRefId;
+  const url = new URL(pin.href, window.location.origin);
+  if (url.protocol !== 'https:' || url.hostname !== 'ilias.unibe.ch') return;
+  const direct = url.pathname.match(/\/go\/mcst\/(\d+)\/?$/i)?.[1] || url.searchParams.get('target')?.match(/^mcst_(\d+)$/i)?.[1];
+  if (direct) return direct;
+  const refId = url.searchParams.get('ref_id');
+  if (!refId || !/^\d+$/.test(refId) || pin.id !== `${pin.courseId}:item:${refId}`) return;
+  if ([...url.searchParams.values()].some(value => /^(?:xoct\w*|ilobjmediacastgui)$/i.test(value))) return refId;
+  const materials = cache.getCachedMaterials(pin.courseId);
+  if (materials?.items?.some(item => item.ref_id === refId && isPodcastMaterial(item))) return refId;
+  if (/ilobjplugindispatchgui/i.test(url.search) && /podcasts?|opencast/i.test(pin.title)) return refId;
+}
+
 /** Compare destinations rather than query-string order or unrelated view preferences. */
 export function activeSidebarPin(pins: SidebarPin[], courseId: string | null): SidebarPin | undefined {
   if (!courseId) return;
@@ -49,7 +69,7 @@ export function activeSidebarPin(pins: SidebarPin[], courseId: string | null): S
   if (current.searchParams.get('course') !== courseId) return;
   return pins.filter(pin => {
     const target = new URL(pin.href, window.location.href);
-    return pin.courseId === courseId && target.origin === current.origin && target.pathname === current.pathname &&
+    return !pin.podcastRefId && pin.courseId === courseId && target.origin === current.origin && target.pathname === current.pathname &&
       target.searchParams.get('course') === courseId &&
       (target.searchParams.get('folder') || courseId) === (current.searchParams.get('folder') || courseId) &&
       target.searchParams.get('exercise') === current.searchParams.get('exercise') &&
@@ -59,10 +79,12 @@ export function activeSidebarPin(pins: SidebarPin[], courseId: string | null): S
 
 export function materialPin(courseId: string, courseTitle: string, containerId: string, item: MaterialItem): SidebarPin | null {
   const exercise = item.item_type === 'exc' || /ilexercise|ilobjexercisegui|\/go\/exc\//i.test(item.url);
-  const href = ['fold', 'frm'].includes(item.item_type) ? courseHref(courseId, item.ref_id)
+  const podcastRefId = isPodcastMaterial(item) ? item.ref_id : undefined;
+  const href = podcastRefId ? courseHref(courseId, containerId)
+    : ['fold', 'frm'].includes(item.item_type) ? courseHref(courseId, item.ref_id)
     : exercise ? courseHref(courseId, containerId, item.ref_id) : item.url;
   if (!href || !safePinHref(href)) return null;
-  return { id: `${courseId}:item:${item.ref_id}`, courseId, courseTitle, title: item.title, href };
+  return { id: `${courseId}:item:${item.ref_id}`, courseId, courseTitle, title: item.title, href, podcastRefId };
 }
 
 function useSidebarPinsStore() {
