@@ -173,6 +173,14 @@ def media_route(route):
     route.fulfill(status=206 if match else 200, content_type='video/mp4', headers=headers, body=MEDIA[start:end+1])
 
 
+def assert_spinner_between_controls(stage):
+    spinner = stage.locator('[aria-busy="true"] svg').bounding_box()
+    top = stage.locator('.player-top-controls').bounding_box()
+    bottom = stage.locator('.player-overlay').bounding_box()
+    assert top['y'] + top['height'] <= spinner['y']
+    assert spinner['y'] + spinner['height'] <= bottom['y']
+
+
 @pytest.mark.parametrize('width,height,language,scheme', [
     (320, 740, 'de', 'dark'), (390, 800, 'en', 'light'), (430, 800, 'de', 'light'),
     (768, 850, 'en', 'dark'), (1280, 900, 'de', 'dark'), (740, 360, 'en', 'light'),
@@ -187,10 +195,14 @@ def test_split_recordings_sidebar_resume_accent_and_fullscreen(local_site, width
     sync_enabled = width == 1280
     progress_key = 'betterilias_video_progress_sync_60_episode-one'
     server_settings = {'betterilias_video_progress_sync_60_bonus': json.dumps(dict(position=0, duration=12, completed=True))}
+    first_stream_request = []
+    stream_released = False
 
     def respond(route):
         path = urlparse(route.request.url).path
-        if path == '/api/user/customizations' and sync_enabled:
+        if path.endswith('/video-stream-info') and not stream_released:
+            first_stream_request.append(route)
+        elif path == '/api/user/customizations' and sync_enabled:
             if route.request.method == 'PUT':
                 server_settings.update(route.request.post_data_json['settings'])
             route.fulfill(json=dict(sync_decision='enabled', settings=server_settings))
@@ -236,8 +248,17 @@ def test_split_recordings_sidebar_resume_accent_and_fullscreen(local_site, width
             completed = sidebar.locator('[data-recording-id="bonus"]').get_by_role('progressbar', name=tr('recordings.watched'))
             pw.expect(completed).to_have_attribute('aria-valuenow', '100')
             assert completed.locator('div').evaluate('e => getComputedStyle(e).backgroundColor') == 'rgb(244, 63, 94)'
-        card.get_by_role('button').press('Enter')
+        with page.expect_request('**/api/**/video-stream-info?*'):
+            card.get_by_role('button').press('Enter')
         pw.expect(page.locator('dialog:modal')).to_have_count(1)
+        skeleton = dialog.locator('[data-player-skeleton]')
+        pw.expect(skeleton.locator('.player-top-controls[inert]')).to_be_visible()
+        pw.expect(skeleton.locator('.player-overlay[inert]').get_by_text('00:00 / --:--')).to_be_visible()
+        pw.expect(skeleton.get_by_role('status')).to_have_text(tr('player.loading'))
+        assert_spinner_between_controls(skeleton)
+        assert skeleton.locator('.player-overlay').bounding_box()['y'] + skeleton.locator('.player-overlay').bounding_box()['height'] <= height
+        stream_released = True
+        player_api(first_stream_request.pop())
         stage = dialog.locator('[data-player-layout]')
         pw.expect(stage).to_be_visible()
         page.wait_for_function("document.querySelector('[data-stream=audio]')?.readyState >= 3")
@@ -329,6 +350,10 @@ def test_dual_stream_playback_quality_layouts_and_chapters(local_site, width, he
         dialog = page.locator('dialog.podcast-player-dialog')
         skeleton = dialog.locator('[data-player-skeleton]')
         pw.expect(skeleton).to_be_visible()
+        pw.expect(skeleton.locator('.player-top-controls[inert]')).to_be_visible()
+        pw.expect(skeleton.locator('.player-overlay[inert]').get_by_text('00:00 / --:--')).to_be_visible()
+        pw.expect(skeleton.get_by_role('status')).to_have_text(tr('player.loading'))
+        assert_spinner_between_controls(skeleton)
         stage_before = skeleton.bounding_box()
         header_before = dialog.get_by_role('heading', name='Recording one').bounding_box()
         page.screenshot(path=f'.pytest_cache/player-skeleton-{width}-{height}-{language}-{scheme}.png', animations='disabled')
@@ -436,6 +461,11 @@ def test_overlay_loading_drag_previews_inactivity_and_keyboard(local_site,width)
         dialog=page.locator('dialog.podcast-player-dialog')
         pw.expect(dialog.locator('[data-media-skeleton]')).to_be_visible()
         stage=dialog.locator('[data-player-layout]')
+        pw.expect(stage.locator('.player-overlay').get_by_text('00:00 / --:--')).to_be_visible()
+        pw.expect(stage.get_by_role('slider', name='Playback position')).to_be_disabled()
+        pw.expect(stage.locator('[data-media-skeleton] svg')).to_be_visible()
+        assert_spinner_between_controls(stage)
+        assert stage.locator('[data-media-skeleton] svg').evaluate('e => getComputedStyle(e).animationName') == 'none'
         before=stage.bounding_box()
         page.screenshot(path=f'.pytest_cache/player-media-loading-{width}.png',animations='disabled')
         released[0]=True
@@ -443,6 +473,7 @@ def test_overlay_loading_drag_previews_inactivity_and_keyboard(local_site,width)
             media_route(route)
         page.wait_for_function("Array.from(document.querySelectorAll('dialog video')).every(v => v.readyState>=3)")
         pw.expect(dialog.locator('[data-media-skeleton]')).to_have_count(0)
+        pw.expect(stage.locator('.player-overlay').get_by_text('00:00 / 00:12')).to_be_visible()
         assert stage.bounding_box()==before
         seek=dialog.get_by_role('slider',name='Playback position',exact=True)
         bounds=seek.bounding_box()

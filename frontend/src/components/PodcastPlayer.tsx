@@ -1,7 +1,7 @@
 import { ErrorNotice } from './ErrorNotice';
 import { useConnectionRetry } from '../lib/connection';
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, Captions, Maximize, Minimize, Pause, Play, Settings2, X } from 'lucide-react';
+import { ArrowLeftRight, Captions, LoaderCircle, Maximize, Minimize, Pause, Play, Settings2, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { t, useLanguage } from '../lib/i18n';
 import { VideoStreamInfo } from '../types';
@@ -14,6 +14,9 @@ const timestamp = (time: number) => {
   return `${Math.floor(seconds / 3600) ? `${Math.floor(seconds / 3600)}:` : ''}${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 };
 const buttonStyle = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-300 px-3 text-sm font-semibold hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800';
+const overlayButton = 'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-white hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white';
+const playerLayouts = ['inset', 'split', 'slides'] as const;
+const playbackRates = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 
 function LayoutIcon({ mode }: { mode: 'inset' | 'split' | 'slides' }) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-5 w-5" aria-hidden="true">
@@ -32,9 +35,56 @@ function SpeakerIcon({ volume, muted }: { volume: number; muted: boolean }) {
   </svg>;
 }
 
+function PlayerClock({ time = 0, duration = 0 }: { time?: number; duration?: number }) {
+  return <span className="pointer-events-none absolute left-2 top-0 text-[10px] tabular-nums text-white">
+    {timestamp(time)} / {duration > 0 && Number.isFinite(duration) ? timestamp(duration) : '--:--'}
+  </span>;
+}
+
+function PlayerLoading({ media = false }: { media?: boolean }) {
+  const [announce, setAnnounce] = useState(false);
+  useEffect(() => { setAnnounce(true); }, []);
+  return <>
+    <div data-media-skeleton={media || undefined} aria-hidden="true" aria-busy="true"
+      className="pointer-events-none absolute inset-0 z-10 grid place-items-center overflow-hidden rounded-xl bg-slate-200 pt-14 pb-28 dark:bg-slate-900">
+      <div className="absolute inset-0 bg-white/50 motion-safe:animate-pulse dark:bg-slate-700/60" />
+      <LoaderCircle className="relative size-8 text-slate-700 motion-safe:animate-spin dark:text-slate-200" />
+    </div>
+    <span role="status" className="sr-only">{announce ? t('player.loading') : ''}</span>
+  </>;
+}
+
 function PlayerSkeleton() {
-  return <div className="player-stage bg-slate-200 motion-safe:animate-pulse dark:bg-slate-800" data-player-skeleton role="status" aria-label={t('player.loading')}>
-    <div className="absolute inset-x-3 bottom-3 h-16 rounded-lg bg-slate-300 dark:bg-slate-700" />
+  const [preferences] = useState(() => readPlayerPreferences(cache.getSessionId()));
+  return <div className="player-stage" data-player-skeleton>
+    <PlayerLoading />
+    <div className="player-top-controls" inert aria-hidden="true">
+      {playerLayouts.map(mode => <span key={mode} className={`${overlayButton} ${preferences.layout === mode ? 'bg-white/20' : ''}`}><LayoutIcon mode={mode} /></span>)}
+      <span className={overlayButton}><ArrowLeftRight className="size-5" /></span>
+      <span className="flex-1" />
+      <span className={overlayButton}><Captions className="size-5" /></span>
+      <span className={overlayButton}><Settings2 className="size-5" /></span>
+    </div>
+    <div className="player-overlay" inert aria-hidden="true">
+      <div className="player-timeline">
+        <PlayerClock />
+        <div className="player-timeline-track" />
+        <input type="range" value={0} disabled className="player-seek" />
+      </div>
+      <div className="player-toolbar">
+        <span className={overlayButton}><Play className="size-5" /></span>
+        <span className={overlayButton}><SpeakerIcon volume={preferences.volume} muted={preferences.muted || preferences.volume === 0} /></span>
+        <div className="player-volume">
+          <span className="player-volume-bar bg-white/30" />
+          <input type="range" min={0} max={1} step={0.05} value={preferences.muted ? 0 : preferences.volume} disabled className="player-volume-range" />
+        </div>
+        <select disabled value={preferences.rate} className="player-speed">
+          {playbackRates.map(value => <option key={value} value={value}>{value}×</option>)}
+        </select>
+        <span className="player-toolbar-spacer" />
+        <span className={overlayButton}><Maximize className="size-4" /></span>
+      </div>
+    </div>
   </div>;
 }
 
@@ -317,12 +367,12 @@ function SynchronizedPlayer({ data, sourceUrl, inline, onPlaybackStarted, onRetr
 
   useEffect(() => {
     revealControls();
-    if (controlsFocused || scrubbing || settingsOpen || error || buffering || (!playing && pointerInside)) return;
+    if (!mediaReady || controlsFocused || scrubbing || settingsOpen || error || buffering || (!playing && pointerInside)) return;
     const interval = window.setInterval(() => {
       if (Date.now() - activity.current >= 2500) { setControlsVisible(false); setPreviewTime(null); }
     }, 250);
     return () => window.clearInterval(interval);
-  }, [playing, controlsFocused, scrubbing, settingsOpen, pointerInside, error, buffering]);
+  }, [mediaReady, playing, controlsFocused, scrubbing, settingsOpen, pointerInside, error, buffering]);
 
   useEffect(() => {
     const update = () => setFullscreen(document.fullscreenElement === playerArea.current);
@@ -429,7 +479,6 @@ function SynchronizedPlayer({ data, sourceUrl, inline, onPlaybackStarted, onRetr
   const previewChapterIndex = previewTime === null ? -1 : data.chapters.findLastIndex(chapter => chapter.time <= previewTime);
   const previewChapter = data.chapters[previewChapterIndex];
   const previewPercent = duration && previewTime !== null ? 100 * previewTime / duration : 0;
-  const overlayButton = 'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-white hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white';
   const previewAtPointer = (event: React.PointerEvent<HTMLInputElement>) => {
     if (!duration) return;
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -477,7 +526,7 @@ function SynchronizedPlayer({ data, sourceUrl, inline, onPlaybackStarted, onRetr
         onKeyDownCapture={() => setControlsFocused(true)}>
         {slidesStream && <>
           <div role="group" aria-label={t('player.layout')} className="flex">
-            {(['inset', 'split', 'slides'] as const).map(mode => <button type="button" key={mode} aria-pressed={layout === mode}
+            {playerLayouts.map(mode => <button type="button" key={mode} aria-pressed={layout === mode}
               aria-label={t(mode === 'inset' ? 'player.inset' : mode === 'split' ? 'player.split' : 'player.single')}
               title={t(mode === 'inset' ? 'player.inset' : mode === 'split' ? 'player.split' : 'player.single')}
               className={`${overlayButton} ${layout === mode ? 'bg-white/20' : ''}`} onClick={() => { setLayout(mode); remember({ layout: mode }); closeSettings(false); }}><LayoutIcon mode={mode} /></button>)}
@@ -505,22 +554,22 @@ function SynchronizedPlayer({ data, sourceUrl, inline, onPlaybackStarted, onRetr
         <p className="mt-3 text-xs leading-relaxed text-slate-300">{t('player.shortcuts')}</p>
       </div>}
       <span id="player-shortcuts" className="sr-only">{t('player.shortcuts')}</span>
-      {!mediaReady && !error && <div data-media-skeleton role="status" aria-label={t('player.loading')} className="pointer-events-none absolute inset-0 z-10 rounded-xl bg-slate-200 motion-safe:animate-pulse dark:bg-slate-800" />}
-      {buffering && <p role="status" className="absolute left-3 top-3 z-10 rounded-lg bg-black/60 px-3 py-2 text-xs text-white">{t('player.buffering')}</p>}
+      {!mediaReady && !error && <PlayerLoading media />}
+      {mediaReady && buffering && <p role="status" className="absolute left-3 top-3 z-10 rounded-lg bg-black/60 px-3 py-2 text-xs text-white">{t('player.buffering')}</p>}
       <div className="player-overlay player-control-surface" data-visible={controlsVisible} data-preview={previewTime !== null} data-scrubbing={scrubbing}
         aria-hidden={!controlsVisible} inert={!controlsVisible}
         onFocusCapture={event => { if (lastInput.current === 'keyboard' || event.target.tagName === 'SELECT') setControlsFocused(true); }}
         onKeyDownCapture={() => setControlsFocused(true)}
         onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setControlsFocused(false); }}>
         <div className="player-timeline">
-          <span className="pointer-events-none absolute left-2 top-0 text-[10px] tabular-nums text-white">{timestamp(displayedTime)} / {timestamp(duration)}</span>
+          {mediaReady ? <PlayerClock time={displayedTime} duration={duration} /> : <PlayerClock />}
           <div className="player-timeline-track" aria-hidden="true">
-            <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${duration ? Math.min(100, displayedTime / duration * 100) : 0}%` }} />
-            {duration > 0 && data.chapters.filter(chapter => chapter.time <= duration).map((chapter, index) =>
+            <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${mediaReady && duration ? Math.min(100, displayedTime / duration * 100) : 0}%` }} />
+            {mediaReady && duration > 0 && data.chapters.filter(chapter => chapter.time <= duration).map((chapter, index) =>
               <span key={index} data-chapter-time={chapter.time} className="player-chapter-marker" style={{ left: `${chapter.time / duration * 100}%` }} />)}
           </div>
           <input type="range" aria-label={t('player.seek')} aria-valuetext={timestamp(displayedTime)} min={0} max={duration || 1} step={0.1}
-            value={Math.min(displayedTime, duration || 1)} disabled={!duration} className="player-seek" aria-describedby="player-seek-help"
+            value={mediaReady ? Math.min(displayedTime, duration || 1) : 0} disabled={!mediaReady || !duration} className="player-seek" aria-describedby="player-seek-help"
             onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); dragging.current = true; setScrubbing(true); previewAtPointer(event); }}
             onPointerMove={previewAtPointer}
             onPointerUp={event => { dragging.current = false; setScrubbing(false); controller.current?.seek(Number(event.currentTarget.value)); if (event.pointerType !== 'mouse') setPreviewTime(null); }}
@@ -558,8 +607,8 @@ function SynchronizedPlayer({ data, sourceUrl, inline, onPlaybackStarted, onRetr
             const value = Number(event.target.value); setRate(value); speed.current = value; remember({ rate: value });
             if (lastInput.current === 'pointer') setControlsFocused(false);
             [audio.current, slides.current].forEach(video => { if (video) video.playbackRate = value; });
-          }}>{[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map(value => <option key={value} value={value}>{value}×</option>)}</select></label>
-          <span aria-hidden="true" />
+          }}>{playbackRates.map(value => <option key={value} value={value}>{value}×</option>)}</select></label>
+          <span aria-hidden="true" className="player-toolbar-spacer" />
           <button type="button" aria-label={t(fullscreen || expanded ? 'player.exit_fullscreen' : 'player.fullscreen')} className={overlayButton}
             aria-keyshortcuts="f" onClick={toggleFullscreen}>{fullscreen || expanded ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}</button>
         </div>
