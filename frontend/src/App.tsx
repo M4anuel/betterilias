@@ -1456,7 +1456,6 @@ export const App: React.FC = () => {
         isAuthenticated={Boolean(authStatus?.authenticated)}
         userName={authStatus?.user_name}
         onLogout={handleLogout}
-        onOpenExtensionInfo={() => setIsExtensionModalOpen(true)}
       />
 
       {/* VS Code-style Bottom-Right Change Notification */}

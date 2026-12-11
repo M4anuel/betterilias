@@ -21,7 +21,6 @@ interface ProfileSettingsModalProps {
   isAuthenticated: boolean;
   userName?: string | null;
   onLogout: (revokeSwitch: boolean) => Promise<void> | void;
-  onOpenExtensionInfo: () => void;
 }
 
 export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
@@ -30,7 +29,6 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
   isAuthenticated,
   userName,
   onLogout,
-  onOpenExtensionInfo,
 }) => {
   const language = useLanguage();
   const [passkeys, setPasskeys] = useState<PasskeyItem[]>([]);
@@ -190,13 +188,6 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => { onClose(); onOpenExtensionInfo(); }}
-              className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-            >
-              {t('Browser-Erweiterung')}
-            </button>
           </div>
 
           {unibeConn?.phase === 'connected' && Array.isArray(unibeConn.affiliations) && unibeConn.affiliations.length > 0 && (
