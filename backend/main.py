@@ -28,6 +28,7 @@ from backend import activity
 from backend.api.routes import feature_requests
 from backend.api.routes import unisport
 from backend.api.routes import unibe
+from backend.api.routes import passkeys
 
 configure_logging()
 logger = logging.getLogger("ilias.main")
@@ -225,6 +226,7 @@ async def httpx_network_handler(request: Request, exc: httpx.NetworkError):
 
 # Register API Routes
 app.include_router(auth.router, prefix="/api")
+app.include_router(passkeys.router, prefix="/api")
 app.include_router(unisport.router, prefix="/api")
 app.include_router(unibe.router, prefix="/api")
 app.include_router(dashboard.router, prefix="/api")

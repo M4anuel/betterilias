@@ -28,6 +28,7 @@ from backend.outbound_targets import TargetPolicy
 ISSUER = 'https://login.eduid.ch/'
 AUTHORIZE = ISSUER + 'idp/profile/oidc/authorize'
 TOKEN = ISSUER + 'idp/profile/oidc/token'
+REVOCATION = ISSUER + 'idp/profile/oauth2/revocation'
 JWKS = ISSUER + 'idp/profile/oidc/keyset'
 CLIENT = 'unibe-campusapp'
 CALLBACK = 'ch.unibe.campusapp://campusapp.unibe.ch'
@@ -144,6 +145,34 @@ def record(owner):
 def disconnect(owner):
     with database() as db:
         db.execute('DELETE FROM connections WHERE owner=?', (owner,))
+
+
+async def revoke(owner, *, transport=None) -> bool | None:
+    """Revoke the stored SWITCH refresh token via RFC 7009 and delete the local connection."""
+    row = _raw_record(owner)
+    refresh_token = _decrypt_refresh(row[2].get('refresh_token_enc')) if row else None
+    revoked = None
+    try:
+        if refresh_token:
+            origin = ISSUER.rstrip('/')
+            policy = TargetPolicy(native_url=origin, media_origins=[], allow_local=False)
+            permit = await OutboundBudget().acquire('unisport:' + owner)
+            try:
+                async with httpx.AsyncClient(transport=EgressTransport(policy=policy, inner=transport),
+                        timeout=15, follow_redirects=False, trust_env=False) as client:
+                    response = await client.post(REVOCATION, data={
+                        'token': refresh_token,
+                        'token_type_hint': 'refresh_token',
+                        'client_id': CLIENT,
+                    })
+                    revoked = response.status_code == 200
+            except (httpx.HTTPError, ValueError):
+                revoked = False
+            finally:
+                await permit.close()
+    finally:
+        disconnect(owner)
+    return revoked
 
 
 def clone_connection_for_handoff(source_owner: str) -> str | None:
@@ -281,6 +310,47 @@ async def complete(owner, callback, *, unisport_only=True):
         with database() as db:
             db.execute('DELETE FROM connections WHERE owner=? AND state=?', (owner, state))
         raise
+
+
+async def refresh_with_encrypted_token(owner_hint: str, refresh_token_enc: str, expected_subject: str) -> tuple[str, float, str] | None:
+    """Refresh an id_token using an encrypted refresh token without requiring a pre-existing row."""
+    refresh_token = _decrypt_refresh(refresh_token_enc)
+    if not refresh_token:
+        return None
+    tokens = await provider_json(TOKEN, owner_hint, method='POST', data=dict(
+        grant_type='refresh_token', client_id=CLIENT, refresh_token=refresh_token))
+    token = tokens.get('id_token') if isinstance(tokens, dict) else None
+    if not isinstance(token, str) or len(token) > 64000:
+        raise LoginError()
+    keys = await provider_json(JWKS, owner_hint)
+    claims = validate_id_token(token, keys)
+    if claims['sub'] != expected_subject:
+        raise LoginError()
+    now = time.time()
+    expires_at = min(claims['exp'], now + 3600)
+    new_refresh = tokens.get('refresh_token') if isinstance(tokens, dict) else None
+    new_enc = (_encrypt_refresh(new_refresh)
+        if isinstance(new_refresh, str) and 0 < len(new_refresh) <= 64000
+        else refresh_token_enc)
+    return (token, expires_at, new_enc)
+
+
+def create_connected_session(*, token: str, subject: str, affiliation: str | None, name: str | None,
+        expires_at: float, refresh_token_enc: str | None, unisport_only: bool = False) -> str:
+    """Create a fresh X-Unisport-Session capability from verified OIDC tokens."""
+    credential = secrets.token_urlsafe(32)
+    owner = digest(credential)
+    state = secrets.token_urlsafe(32)
+    now = time.time()
+    connected = dict(phase='connected', token=token, subject=subject, affiliation=affiliation,
+        unisport_only=unisport_only, name=(name or '').strip()[:300] or None, expires_at=expires_at)
+    if refresh_token_enc:
+        connected['refresh_token_enc'] = refresh_token_enc
+    row_expires = now + REFRESH_TTL if refresh_token_enc else expires_at
+    with database() as db:
+        db.execute('INSERT OR REPLACE INTO connections VALUES (?, ?, ?, ?)',
+            (owner, state, row_expires, json.dumps(connected)))
+    return credential
 
 
 async def ensure_fresh(owner):

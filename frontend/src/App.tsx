@@ -22,6 +22,7 @@ import { RepositoryView } from './components/RepositoryView';
 import { CourseMembershipModal } from './components/CourseMembershipModal';
 import { NicknameModal } from './components/NicknameModal';
 import { ExtensionInfoModal } from './components/ExtensionInfoModal';
+import { ProfileSettingsModal } from './components/ProfileSettingsModal';
 import { ConfirmModal } from './components/ConfirmModal';
 import { CustomizationSyncDialog } from './components/CustomizationSyncDialog';
 import { DownloadProgressBar } from './components/DownloadProgressBar';
@@ -187,6 +188,7 @@ export const App: React.FC = () => {
   // --- Auth & Session State ---
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [isExtensionModalOpen, setIsExtensionModalOpen] = useState(false);
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const initialParamsForLegal = new URLSearchParams(window.location.search);
   const initialViewForLegal = initialParamsForLegal.get('view');
   const isInitialImprint = initialViewForLegal === 'imprint' || initialViewForLegal === 'impressum';
@@ -1140,15 +1142,23 @@ export const App: React.FC = () => {
   }, [loadSemesters, loadCourseMaterials, isNicknameModalOpen, isExtensionModalOpen]);
 
   // --- Logout Handler ---
-  const handleLogout = async () => {
+  const handleLogout = async (revokeSwitch = false) => {
     if(loggingOut)return;
     setLogoutError(null);setLoggingOut(true);
     try {
-      await api.logout();
+      await api.logout({ revokeSwitch });
     } catch (err: any) {
       setLogoutError(err instanceof Error ? err.message : t('companion.logout_failed'));
     } finally {setLoggingOut(false);}
   };
+
+  useEffect(() => {
+    const onPasskeyLogin = () => {
+      void checkAuth();
+    };
+    window.addEventListener('betterilias-passkey-logged-in', onPasskeyLogin);
+    return () => window.removeEventListener('betterilias-passkey-logged-in', onPasskeyLogin);
+  }, [checkAuth]);
 
   useConnectionRetry(() => {
     void checkAuth();
@@ -1304,8 +1314,9 @@ export const App: React.FC = () => {
         onOpenLanding={handleNavigateLanding}
         onToggleSidebar={handleToggleSidebar}
         isSidebarCollapsed={isMobile ? !mobileNavigationOpen : isSidebarCollapsed}
-        onLogout={handleLogout}
+        onLogout={() => void handleLogout(false)}
         onOpenExtensionInfo={() => setIsExtensionModalOpen(true)}
+        onOpenProfileSettings={() => setIsProfileModalOpen(true)}
         onOpenLegal={handleOpenLegal}
       />
 
@@ -1436,6 +1447,16 @@ export const App: React.FC = () => {
         isOpen={isExtensionModalOpen}
         onClose={() => setIsExtensionModalOpen(false)}
         onSuccessSync={checkAuth}
+      />
+
+      {/* Profile & Security Settings Modal */}
+      <ProfileSettingsModal
+        isOpen={isProfileModalOpen}
+        onClose={() => setIsProfileModalOpen(false)}
+        isAuthenticated={Boolean(authStatus?.authenticated)}
+        userName={authStatus?.user_name}
+        onLogout={handleLogout}
+        onOpenExtensionInfo={() => setIsExtensionModalOpen(true)}
       />
 
       {/* VS Code-style Bottom-Right Change Notification */}

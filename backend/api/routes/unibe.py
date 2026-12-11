@@ -76,7 +76,11 @@ async def connection(owner: Owner):
 
 
 @router.delete('/connection')
-def disconnect(owner: Owner):
+async def disconnect(owner: Owner, revoke: bool = False):
+    if revoke:
+        revoked = await auth.revoke(owner)
+        unisport.private_lists.drop(owner=owner)
+        return {'disconnected': True, 'switch_revoked': revoked}
     return unisport.disconnect(owner)
 
 

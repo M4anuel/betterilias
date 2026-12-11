@@ -57,7 +57,9 @@ OPERATIONS = frozenset('grade allocation feedback_upload feedback_delete feedbac
     'calendar_ignore calendar_import calendar_token_rotate calendar_token_revoke '
     'user_customizations_update user_unisport_preferences_put '
     'user_autologin_save user_autologin_delete '
-    'auth_sync auth_logout auth_claim auth_handoff unisport_autosign unisport_booking'.split())
+    'auth_sync auth_logout auth_claim auth_handoff '
+    'passkey_register passkey_login passkey_delete '
+    'unisport_autosign unisport_booking'.split())
 UNISPORT_REASONS = frozenset(('booking_unavailable', 'booking_uncertain', 'booking_rejected',
     'connection_changed', 'connection_required', 'intent_expired', 'intent_missing', 'invalid_answers',
     'offer_changed', 'reregistration_unavailable', 'unsupported_form', 'manual_required', 'read_failed'))

@@ -165,8 +165,12 @@ async def sync_extension_cookies(payload: ExtensionSyncInput, response: Response
 
 @router.post('/logout')
 @audit('auth_logout')
-async def logout(response: Response, manager: SessionManager = Depends(get_session_manager), x_ilias_logout: str = Header(default='')):
+async def logout(response: Response, manager: SessionManager = Depends(get_session_manager),
+        x_ilias_logout: str = Header(default=''),
+        x_switch_revoke: str = Header(default=''),
+        x_unisport_session: Optional[str] = Header(default=None)):
     native_logout = None
+    switch_revoked = None
     try:
         if x_ilias_logout == '1':
             native_logout = False
@@ -176,6 +180,16 @@ async def logout(response: Response, manager: SessionManager = Depends(get_sessi
                     native_logout = await end_native_session(client)
             except (httpx.HTTPError, OutboundUnavailable, OutboundTargetRejected, ScrapingParsingError, TimeoutError):
                 pass
+        if x_switch_revoke == '1':
+            from backend.services import passkey_auth, unisport_auth, unisport_applications
+            meta = manager.load_metadata()
+            account_key = meta.get('ilias_account_key') or meta.get('user_key') or meta.get('usage_account_key')
+            if isinstance(account_key, str) and account_key.strip():
+                passkey_auth.clear_unisport_token(account_key)
+            if x_unisport_session and re.fullmatch(r'[A-Za-z0-9_-]{43}', x_unisport_session):
+                owner = unisport_auth.digest(x_unisport_session)
+                switch_revoked = await unisport_auth.revoke(owner)
+                unisport_applications.drop(owner=owner)
     finally:
         cleared = manager.clear_session()
     if not cleared and manager.has_cookies():
@@ -183,4 +197,5 @@ async def logout(response: Response, manager: SessionManager = Depends(get_sessi
     response.delete_cookie('betterilias_session', path='/api')
     response.headers['Cache-Control'] = 'no-store'
     return {'success': True, 'ilias_logout_confirmed': native_logout,
+        'switch_revoked': switch_revoked,
         'message': t('Session cleared.') if cleared else t('No active session was found.')}

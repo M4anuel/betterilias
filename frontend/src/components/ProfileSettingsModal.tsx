@@ -1,0 +1,361 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { KeyRound, LogOut, Plus, ShieldAlert, ShieldCheck, Trash2, User } from 'lucide-react';
+import { DialogShell } from './ui/DialogShell';
+import { MobileSessionShare } from './MobileSessionShare';
+import { DiagnosticSettings } from './DiagnosticSettings';
+import { t, useLanguage } from '../lib/i18n';
+import {
+  deletePasskey,
+  isPasskeySupported,
+  listPasskeys,
+  PasskeyItem,
+  registerPasskey,
+} from '../lib/passkeys';
+
+interface ProfileSettingsModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  isAuthenticated: boolean;
+  userName?: string | null;
+  onLogout: (revokeSwitch: boolean) => Promise<void> | void;
+  onOpenExtensionInfo: () => void;
+}
+
+export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
+  isOpen,
+  onClose,
+  isAuthenticated,
+  userName,
+  onLogout,
+  onOpenExtensionInfo,
+}) => {
+  const language = useLanguage();
+  const [passkeys, setPasskeys] = useState<PasskeyItem[]>([]);
+  const [loadingPasskeys, setLoadingPasskeys] = useState(false);
+  const [label, setLabel] = useState('');
+  const [busyPasskey, setBusyPasskey] = useState(false);
+  const [passkeyMessage, setPasskeyMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const [logoutBusy, setLogoutBusy] = useState(false);
+
+  const supported = isPasskeySupported();
+
+  const loadPasskeys = useCallback(async () => {
+    if (!isAuthenticated) {
+      setPasskeys([]);
+      return;
+    }
+    setLoadingPasskeys(true);
+    try {
+      const items = await listPasskeys();
+      setPasskeys(items);
+    } catch (err) {
+      setPasskeyMessage({
+        text: err instanceof Error ? err.message : t('passkeys.load_failed'),
+        error: true,
+      });
+    } finally {
+      setLoadingPasskeys(false);
+    }
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setPasskeyMessage(null);
+      setConfirmDeleteId(null);
+      setConfirmRevoke(false);
+      void loadPasskeys();
+    }
+  }, [isOpen, loadPasskeys]);
+
+  const handleRegister = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (busyPasskey) return;
+    setBusyPasskey(true);
+    setPasskeyMessage(null);
+    try {
+      const result = await registerPasskey(label);
+      setLabel('');
+      setPasskeys(prev => [result.passkey, ...prev]);
+      setPasskeyMessage({
+        text: result.linked ? t('passkeys.created_linked') : t('passkeys.created_unlinked'),
+      });
+    } catch (err) {
+      setPasskeyMessage({
+        text: err instanceof Error ? err.message : t('passkeys.register_failed'),
+        error: true,
+      });
+    } finally {
+      setBusyPasskey(false);
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    if (busyPasskey) return;
+    setBusyPasskey(true);
+    setPasskeyMessage(null);
+    try {
+      await deletePasskey(id);
+      setPasskeys(prev => prev.filter(item => item.id !== id));
+      setConfirmDeleteId(null);
+      setPasskeyMessage({ text: t('passkeys.deleted') });
+    } catch (err) {
+      setPasskeyMessage({
+        text: err instanceof Error ? err.message : t('passkeys.delete_failed'),
+        error: true,
+      });
+    } finally {
+      setBusyPasskey(false);
+    }
+  };
+
+  const handleLogout = async (revokeSwitch: boolean) => {
+    if (logoutBusy) return;
+    setLogoutBusy(true);
+    try {
+      await onLogout(revokeSwitch);
+      onClose();
+    } finally {
+      setLogoutBusy(false);
+      setConfirmRevoke(false);
+    }
+  };
+
+  const formatDate = (ts: number | null) => {
+    if (!ts) return t('passkeys.never_used');
+    try {
+      return new Intl.DateTimeFormat(language === 'de' ? 'de-CH' : 'en-CH', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }).format(new Date(ts * 1000));
+    } catch {
+      return '';
+    }
+  };
+
+  return (
+    <DialogShell
+      open={isOpen}
+      onRequestClose={onClose}
+      dismissOnBackdrop
+      size="medium"
+      title={t('profile.title')}
+      description={t('profile.subtitle')}
+    >
+      <div className="space-y-6">
+        {/* 1. Account & Connection */}
+        <section aria-labelledby="profile-account-heading" className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0AACA5]/15 text-[#0AACA5]">
+                <User className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <h3 id="profile-account-heading" className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                  {isAuthenticated ? (userName || t('Angemeldet')) : t('Nicht angemeldet')}
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  {isAuthenticated ? t('profile.connected_hint') : t('profile.disconnected_hint')}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => { onClose(); onOpenExtensionInfo(); }}
+              className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              {t('Browser-Erweiterung')}
+            </button>
+          </div>
+        </section>
+
+        {/* 2. Passkeys */}
+        <section aria-labelledby="profile-passkeys-heading" className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+          <div className="flex items-center gap-2">
+            <KeyRound className="h-4 w-4 text-[#0AACA5]" aria-hidden="true" />
+            <h3 id="profile-passkeys-heading" className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              {t('passkeys.title')}
+            </h3>
+          </div>
+          <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+            {t('passkeys.description')}
+          </p>
+
+          {!supported ? (
+            <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+              {t('passkeys.unsupported')}
+            </p>
+          ) : !isAuthenticated ? (
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {t('passkeys.sign_in_required')}
+            </p>
+          ) : (
+            <>
+              <form onSubmit={handleRegister} className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={label}
+                  onChange={e => setLabel(e.target.value)}
+                  maxLength={80}
+                  aria-label={t('passkeys.label_placeholder')}
+                  placeholder={t('passkeys.label_placeholder')}
+                  className="min-h-11 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-base md:text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0AACA5] focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+                <button
+                  type="submit"
+                  disabled={busyPasskey}
+                  className="min-h-11 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0AACA5] px-4 py-2 text-xs font-bold text-white hover:bg-[#099891] disabled:opacity-60 transition cursor-pointer shrink-0"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>{busyPasskey ? t('passkeys.creating') : t('passkeys.add')}</span>
+                </button>
+              </form>
+
+              {passkeyMessage && (
+                <p
+                  role="status"
+                  className={`rounded-xl px-3 py-2 text-xs font-medium ${
+                    passkeyMessage.error
+                      ? 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300'
+                      : 'bg-teal-50 text-teal-800 dark:bg-teal-950/40 dark:text-teal-200'
+                  }`}
+                >
+                  {passkeyMessage.text}
+                </p>
+              )}
+
+              {loadingPasskeys ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400">{t('passkeys.loading')}</p>
+              ) : passkeys.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400">{t('passkeys.empty')}</p>
+              ) : (
+                <ul className="space-y-2">
+                  {passkeys.map(item => (
+                    <li
+                      key={item.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-800/60"
+                    >
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                            {item.label}
+                          </span>
+                          {item.linked && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                              <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                              {t('passkeys.linked_badge')}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {t('passkeys.created')}: {formatDate(item.created_at)} · {t('passkeys.last_used')}: {formatDate(item.last_used_at)}
+                        </p>
+                      </div>
+
+                      {confirmDeleteId === item.id ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={busyPasskey}
+                            onClick={() => void handleDelete(item.id)}
+                            className="min-h-11 rounded-xl bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-60 cursor-pointer"
+                          >
+                            {t('passkeys.confirm_delete')}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyPasskey}
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="min-h-11 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            {t('Abbrechen')}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(item.id)}
+                          aria-label={`${t('passkeys.delete')} ${item.label}`}
+                          className="flex min-h-11 min-w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-red-50 hover:text-red-600 dark:text-slate-400 dark:hover:bg-red-950/40 dark:hover:text-red-400 transition cursor-pointer"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </section>
+
+        {/* 3. Mobile Handoff */}
+        <MobileSessionShare isAuthenticated={isAuthenticated} />
+
+        {/* 4. Error Diagnostics */}
+        <DiagnosticSettings />
+
+        {/* 5. Sign Out & SWITCH Token Revocation */}
+        {isAuthenticated && (
+          <section aria-labelledby="profile-security-heading" className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="h-4 w-4 text-red-500" aria-hidden="true" />
+              <h3 id="profile-security-heading" className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                {t('profile.session_actions')}
+              </h3>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <button
+                type="button"
+                disabled={logoutBusy}
+                onClick={() => void handleLogout(false)}
+                className="min-h-11 flex-1 inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-60 transition dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+                <span>{t('profile.logout_device')}</span>
+              </button>
+
+              {!confirmRevoke ? (
+                <button
+                  type="button"
+                  disabled={logoutBusy}
+                  onClick={() => setConfirmRevoke(true)}
+                  className="min-h-11 flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-red-50 px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60 transition dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950/60 cursor-pointer"
+                >
+                  <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+                  <span>{t('profile.revoke_switch')}</span>
+                </button>
+              ) : (
+                <div className="flex-1 rounded-xl border border-red-200 bg-red-50 p-3 dark:border-red-900/60 dark:bg-red-950/30 space-y-2">
+                  <p className="text-xs text-red-800 dark:text-red-200">
+                    {t('profile.revoke_confirm_hint')}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={logoutBusy}
+                      onClick={() => void handleLogout(true)}
+                      className="min-h-11 rounded-xl bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-60 cursor-pointer"
+                    >
+                      {t('profile.revoke_confirm_button')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={logoutBusy}
+                      onClick={() => setConfirmRevoke(false)}
+                      className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+                    >
+                      {t('Abbrechen')}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+      </div>
+    </DialogShell>
+  );
+};

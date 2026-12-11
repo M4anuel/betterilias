@@ -1,4 +1,3 @@
-import { DiagnosticSettings } from './DiagnosticSettings';
 import { t, useLanguage, languages, setLanguage } from '../lib/i18n';
 import React, { useState, useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -17,6 +16,7 @@ import {
   Sparkles,
   Scale,
   Cloud,
+  UserCog,
 } from 'lucide-react';
 import { SettingsGear } from './SettingsGear';
 import { ToggleSwitch } from './ToggleSwitch';
@@ -24,7 +24,6 @@ import { useUnisportAutoSignIn } from '../lib/useUnisportAutoSignIn';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { cache } from '../lib/cache';
 import { theme, ThemeMode, ACCENT_PRESETS } from '../lib/theme';
-import { MobileSessionShare } from './MobileSessionShare';
 import { customizationSync, useCustomizationSync } from '../lib/customizationSync';
 
 interface SettingsDropdownProps {
@@ -37,6 +36,7 @@ interface SettingsDropdownProps {
   isAuthenticated: boolean;
   userName?: string | null;
   onOpenExtensionInfo: () => void;
+  onOpenProfileSettings: () => void;
   onOpenLanding?: () => void;
   onOpenLegal?: (tab?: 'imprint' | 'privacy') => void;
 }
@@ -51,6 +51,7 @@ export const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
   isAuthenticated,
   userName,
   onOpenExtensionInfo,
+  onOpenProfileSettings,
   onOpenLanding,
   onOpenLegal,
 }) => {
@@ -241,6 +242,30 @@ export const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
       </div>
 
       <div className="space-y-4 pt-3">
+        <button
+          type="button"
+          onClick={() => {
+            closePanel();
+            onOpenProfileSettings();
+          }}
+          className="w-full flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/80 p-2.5 text-left hover:bg-slate-100 transition dark:border-slate-700 dark:bg-slate-800/70 dark:hover:bg-slate-800 cursor-pointer"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <UserCog className="h-4 w-4 shrink-0 text-[#0AACA5]" aria-hidden="true" />
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                {t('profile.menu_title')}
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                {t('profile.menu_hint')}
+              </div>
+            </div>
+          </div>
+          <span className="shrink-0 rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-[#0AACA5] dark:bg-teal-950/60">
+            {t('profile.open')}
+          </span>
+        </button>
+
         <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
           <label htmlFor="app-language">{t("Language")}</label>
           <select
@@ -471,8 +496,6 @@ export const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
           )}
         </div>
 
-        <MobileSessionShare isAuthenticated={isAuthenticated} />
-
         {/* 3. Helpful Quick Links */}
         <div className="border-t border-slate-100 pt-3 dark:border-slate-800 space-y-1">
           {isAuthenticated && onOpenLanding && (
@@ -537,9 +560,6 @@ export const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
             </span>
           </button>
         </div>
-
-        {/* 4. Error Diagnostics */}
-        <DiagnosticSettings />
 
         {/* 5. Logout Action */}
         {isAuthenticated && onLogout && (

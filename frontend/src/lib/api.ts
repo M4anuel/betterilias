@@ -325,11 +325,28 @@ export const api = {
     return data;
   },
 
-  async logout(): Promise<void> {
+  async logout(options?: { revokeSwitch?: boolean }): Promise<{ switchRevoked?: boolean | null }> {
     localStorage.setItem('betterilias_logout_paused','1');
     cache.invalidateSessionRequests();
     const scope = cache.getRequestScope();
+    let switchRevoked: boolean | null | undefined;
     try {
+      const credential = localStorage.getItem('betterilias_unisport_session');
+      const hasValidCredential = Boolean(credential && /^[A-Za-z0-9_-]{43}$/.test(credential));
+      if (options?.revokeSwitch) {
+        const headers: Record<string, string> = { 'X-ILIAS-Logout': '1', 'X-Switch-Revoke': '1' };
+        if (hasValidCredential && credential) headers['X-Unisport-Session'] = credential;
+        const result = await sessionFetch(`${API_BASE}/auth/logout`, { method: 'POST', headers });
+        if (!result.ok && result.status !== 401) throw new Error(t('companion.logout_failed'));
+        const data = await result.json().catch(() => ({}));
+        switchRevoked = data.switch_revoked ?? null;
+        if (document.documentElement.dataset.betteriliasCompanion === '1') {
+          try { await unisportCompanionRequest({ type: 'UNIBE_LOGOUT', sessionId: cache.getSessionId() }, 10000); } catch { /* Local & upstream already cleared. */ }
+        }
+        if (data.ilias_logout_confirmed === false) throw new Error(t('companion.logout_partial'));
+        return { switchRevoked };
+      }
+
       let companionHandled=false;
       if(document.documentElement.dataset.betteriliasCompanion==='1') {
         try {
@@ -341,14 +358,14 @@ export const api = {
       if(!companionHandled) {
         const result=await sessionFetch(`${API_BASE}/auth/logout`, { method: 'POST',headers:{'X-ILIAS-Logout':'1'} });
         if(!result.ok && result.status!==401)throw new Error(t('companion.logout_failed'));
-        const credential=localStorage.getItem('betterilias_unisport_session');
-        if(credential && /^[A-Za-z0-9_-]{43}$/.test(credential)) {
+        if(hasValidCredential && credential) {
           const disconnected=await fetch(`${API_BASE}/auth/unibe/connection`,{method:'DELETE',credentials:'omit',headers:{'X-Unisport-Session':credential}});
           if(!disconnected.ok)throw new Error(t('companion.logout_failed'));
         }
         const data=await result.json().catch(()=>({}));
         if(data.ilias_logout_confirmed===false)throw new Error(t('companion.logout_partial'));
       }
+      return {};
     } finally {
       // Retain the revoked key so a paired device cannot fall back to another
       // active/default desktop session on its next request.

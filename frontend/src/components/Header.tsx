@@ -13,6 +13,7 @@ interface HeaderProps {
   isSidebarCollapsed: boolean;
   onLogout?: () => void;
   onOpenExtensionInfo: () => void;
+  onOpenProfileSettings: () => void;
   onOpenLanding?: () => void;
   onOpenLegal?: (tab?: 'imprint' | 'privacy') => void;
 }
@@ -24,6 +25,7 @@ export const Header: React.FC<HeaderProps> = ({
   isSidebarCollapsed,
   onLogout,
   onOpenExtensionInfo,
+  onOpenProfileSettings,
   onOpenLanding,
   onOpenLegal,
 }) => {
@@ -85,10 +87,11 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <button
               type="button"
-              aria-label={t("Verbunden")}
-              title={authStatus.user_name || t("Verbunden")}
+              onClick={onOpenProfileSettings}
+              aria-label={t("profile.title")}
+              title={authStatus.user_name || t("profile.title")}
               onKeyDown={event => { if (event.key === 'Escape') event.currentTarget.blur(); }}
-              className="session-status flex min-h-11 min-w-11 items-center justify-center rounded-full border border-transparent bg-transparent px-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 cursor-default"
+              className="session-status flex min-h-11 min-w-11 items-center justify-center rounded-full border border-transparent bg-transparent px-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 cursor-pointer transition"
             >
               <span className="relative flex h-2 w-2 shrink-0">
                 <span className="absolute inline-flex h-full w-full animate-ping motion-reduce:animate-none rounded-full bg-emerald-400 opacity-75" />
@@ -136,6 +139,7 @@ export const Header: React.FC<HeaderProps> = ({
           isAuthenticated={Boolean(authStatus?.authenticated)}
           userName={authStatus?.user_name}
           onOpenExtensionInfo={onOpenExtensionInfo}
+          onOpenProfileSettings={onOpenProfileSettings}
           onOpenLanding={onOpenLanding}
           onOpenLegal={onOpenLegal}
         />
