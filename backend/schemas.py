@@ -144,6 +144,8 @@ class PodcastEpisode(BaseModel):
     uploaded_at: Optional[str] = None
     presenter: Optional[str] = None
     location: Optional[str] = None
+    uploader: Optional[str] = None
+    description: Optional[str] = None
     preview_image: Optional[str] = None
     stream_url: Optional[str] = None
     status: str = "available"  # "available" (recorded) or "scheduled" (future / upcoming)
@@ -151,11 +153,16 @@ class PodcastEpisode(BaseModel):
 class PodcastSeriesResponse(BaseModel):
     ref_id: str
     title: str
+    unavailable: bool = False
     total_episodes: int
     recorded_count: int
     scheduled_count: int
     pages_available: List[str] = Field(default_factory=list)
     episodes: List[PodcastEpisode] = Field(default_factory=list)
+
+    @classmethod
+    def unavailable_series(cls, ref_id: str) -> "PodcastSeriesResponse":
+        return cls(ref_id=ref_id, title='', unavailable=True, total_episodes=0, recorded_count=0, scheduled_count=0)
     fetched_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 class CourseSessionItem(BaseModel):

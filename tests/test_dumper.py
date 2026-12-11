@@ -3,6 +3,7 @@ import pytest
 from pathlib import Path
 
 from backend.config import settings
+from backend.observability import get_store
 from backend.scrapers.dumper import (
     ScrapingParsingError,
     dump_failed_html,
@@ -13,9 +14,15 @@ from backend.scrapers.dumper import (
 from backend.scrapers.dashboard import parse_dashboard
 
 
-def test_safe_parser_dumps_on_exception(tmp_path, monkeypatch):
+@pytest.fixture(autouse=True)
+def isolate_dump_storage(tmp_path, monkeypatch):
+    # Exercise the synchronous dump and retention path without the periodic worker taking its lock.
+    monkeypatch.setattr(get_store(), 'cleanup_dumps', False)
+    monkeypatch.setattr(settings, 'coordination_dir', str(tmp_path / 'coordination'))
     monkeypatch.setattr(settings, "logs_dir", str(tmp_path))
 
+
+def test_safe_parser_dumps_on_exception():
     @safe_parser(context_name="test_faulty")
     def faulty_parser(html: str):
         raise ValueError("Simulated parsing crash on broken structure")
@@ -36,9 +43,7 @@ def test_safe_parser_dumps_on_exception(tmp_path, monkeypatch):
     assert corrupted_html not in content
 
 
-def test_safe_parser_empty_html(tmp_path, monkeypatch):
-    monkeypatch.setattr(settings, "logs_dir", str(tmp_path))
-
+def test_safe_parser_empty_html():
     with pytest.raises(ScrapingParsingError) as exc_info:
         parse_dashboard("")
 
@@ -47,9 +52,7 @@ def test_safe_parser_empty_html(tmp_path, monkeypatch):
     assert exc_info.value.dump_path.exists()
 
 
-def test_list_and_get_failed_dumps(tmp_path, monkeypatch):
-    monkeypatch.setattr(settings, "logs_dir", str(tmp_path))
-
+def test_list_and_get_failed_dumps():
     dump_path = dump_failed_html(
         "<div>raw data</div>",
         context="unit_test_context",

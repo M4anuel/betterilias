@@ -10,6 +10,7 @@ export interface PlayerPreferences {
   captionLanguage: string | null;
 }
 export interface RecordingSort { field: 'title' | 'date'; direction: 'asc' | 'desc' }
+export type PodcastView = 'split' | 'list';
 const defaults: PlayerPreferences = { layout: 'inset', swapped: false, volume: 1, muted: false, rate: 1,
   audioHeight: null, slidesHeight: null, captions: false, captionLanguage: null };
 const key = (scope: string | null) => `betterilias_player_preferences_${encodeURIComponent(scope || 'local')}`;
@@ -50,4 +51,23 @@ export function readRecordingSort(scope: string | null): RecordingSort {
 }
 export function writeRecordingSort(scope: string | null, value: RecordingSort) {
   try { localStorage.setItem(`${key(scope)}_recordings`, JSON.stringify(value)); } catch { /* Keep the active choice in memory. */ }
+}
+
+export function readPodcastView(scope: string | null): PodcastView {
+  try { return localStorage.getItem(`${key(scope)}_podcast_view`) === 'list' ? 'list' : 'split'; }
+  catch { return 'split'; }
+}
+
+export function writePodcastView(scope: string | null, view: PodcastView) {
+  try { localStorage.setItem(`${key(scope)}_podcast_view`, view); } catch { /* Storage is optional. */ }
+}
+
+const lastPodcastKey = (scope: string | null, series: string) => `${key(scope)}_last_podcast_${encodeURIComponent(series)}`;
+
+export function readLastPodcast(scope: string | null, series: string): string | null {
+  try { return localStorage.getItem(lastPodcastKey(scope, series)); } catch { return null; }
+}
+
+export function writeLastPodcast(scope: string | null, series: string, episode: string) {
+  try { localStorage.setItem(lastPodcastKey(scope, series), episode); } catch { /* Storage is optional. */ }
 }

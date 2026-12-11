@@ -1,12 +1,12 @@
 import { ErrorNotice } from './ErrorNotice';
 import { useConnectionRetry } from '../lib/connection';
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, Captions, Maximize, Pause, Play, Settings2, X } from 'lucide-react';
+import { ArrowLeftRight, Captions, LoaderCircle, Maximize, Minimize, Pause, Play, Settings2, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { t, useLanguage } from '../lib/i18n';
 import { VideoStreamInfo } from '../types';
 import { cache } from '../lib/cache';
-import { readVideoProgress, writeVideoProgress } from '../lib/videoProgress';
+import { mergeWatchedRanges, readVideoProgress, watchedFraction, WATCHED_THRESHOLD, writeVideoProgress } from '../lib/videoProgress';
 import { PlayerPreferences, preferredRendition, readPlayerPreferences, writePlayerPreferences } from '../lib/playerPreferences';
 
 const timestamp = (time: number) => {
@@ -14,6 +14,9 @@ const timestamp = (time: number) => {
   return `${Math.floor(seconds / 3600) ? `${Math.floor(seconds / 3600)}:` : ''}${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 };
 const buttonStyle = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-300 px-3 text-sm font-semibold hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800';
+const overlayButton = 'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-white hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white';
+const playerLayouts = ['inset', 'split', 'slides'] as const;
+const playbackRates = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 
 function LayoutIcon({ mode }: { mode: 'inset' | 'split' | 'slides' }) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-5 w-5" aria-hidden="true">
@@ -32,13 +35,62 @@ function SpeakerIcon({ volume, muted }: { volume: number; muted: boolean }) {
   </svg>;
 }
 
+function PlayerClock({ time = 0, duration = 0 }: { time?: number; duration?: number }) {
+  return <span className="pointer-events-none absolute left-2 top-0 text-[10px] tabular-nums text-white">
+    {timestamp(time)} / {duration > 0 && Number.isFinite(duration) ? timestamp(duration) : '--:--'}
+  </span>;
+}
+
+function PlayerLoading({ media = false }: { media?: boolean }) {
+  const [announce, setAnnounce] = useState(false);
+  useEffect(() => { setAnnounce(true); }, []);
+  return <>
+    <div data-media-skeleton={media || undefined} aria-hidden="true" aria-busy="true"
+      className="pointer-events-none absolute inset-0 z-10 grid place-items-center overflow-hidden rounded-xl bg-slate-200 pt-14 pb-28 dark:bg-slate-900">
+      <div className="absolute inset-0 bg-white/50 motion-safe:animate-pulse dark:bg-slate-700/60" />
+      <LoaderCircle className="relative size-8 text-slate-700 motion-safe:animate-spin dark:text-slate-200" />
+    </div>
+    <span role="status" className="sr-only">{announce ? t('player.loading') : ''}</span>
+  </>;
+}
+
 function PlayerSkeleton() {
-  return <div className="player-stage bg-slate-200 motion-safe:animate-pulse dark:bg-slate-800" data-player-skeleton role="status" aria-label={t('player.loading')}>
-    <div className="absolute inset-x-3 bottom-3 h-16 rounded-lg bg-slate-300 dark:bg-slate-700" />
+  const [preferences] = useState(() => readPlayerPreferences(cache.getSessionId()));
+  return <div className="player-stage" data-player-skeleton>
+    <PlayerLoading />
+    <div className="player-top-controls" inert aria-hidden="true">
+      {playerLayouts.map(mode => <span key={mode} className={`${overlayButton} ${preferences.layout === mode ? 'bg-white/20' : ''}`}><LayoutIcon mode={mode} /></span>)}
+      <span className={overlayButton}><ArrowLeftRight className="size-5" /></span>
+      <span className="flex-1" />
+      <span className={overlayButton}><Captions className="size-5" /></span>
+      <span className={overlayButton}><Settings2 className="size-5" /></span>
+    </div>
+    <div className="player-overlay" inert aria-hidden="true">
+      <div className="player-timeline">
+        <PlayerClock />
+        <div className="player-timeline-track" />
+        <input type="range" value={0} disabled className="player-seek" />
+      </div>
+      <div className="player-toolbar">
+        <span className={overlayButton}><Play className="size-5" /></span>
+        <span className={overlayButton}><SpeakerIcon volume={preferences.volume} muted={preferences.muted || preferences.volume === 0} /></span>
+        <div className="player-volume">
+          <span className="player-volume-bar bg-white/30" />
+          <input type="range" min={0} max={1} step={0.05} value={preferences.muted ? 0 : preferences.volume} disabled className="player-volume-range" />
+        </div>
+        <select disabled value={preferences.rate} className="player-speed">
+          {playbackRates.map(value => <option key={value} value={value}>{value}×</option>)}
+        </select>
+        <span className="player-toolbar-spacer" />
+        <span className={overlayButton}><Maximize className="size-4" /></span>
+      </div>
+    </div>
   </div>;
 }
 
-export function PodcastPlayer({ url, title, onClose }: { url: string; title: string; onClose: () => void }) {
+type PodcastPlayerProps = { url: string; title: string; details?: React.ReactNode; onClose?: () => void; onPlaybackStarted?: (scope: string | null) => void };
+
+export function PodcastPlayer({ url, title, details, onClose, onPlaybackStarted }: PodcastPlayerProps) {
   useLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const [data, setData] = useState<VideoStreamInfo | null>(null);
@@ -48,8 +100,9 @@ export function PodcastPlayer({ url, title, onClose }: { url: string; title: str
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     const element = dialog.current;
-    element?.showModal();
-    return () => { element?.close(); previous?.focus({ preventScroll: true }); };
+    if (!element) return;
+    element.showModal();
+    return () => { element.close(); previous?.focus({ preventScroll: true }); };
   }, []);
   useEffect(() => {
     let active = true;
@@ -59,22 +112,31 @@ export function PodcastPlayer({ url, title, onClose }: { url: string; title: str
     }).catch(error => { if (active) setError(error.message || t('player.resolve_failed')); });
     return () => { active = false; };
   }, [url, revision]);
+  const content = error ? <ErrorNotice message={error} onRetry={() => setRevision(value => value + 1)} connectionInline /> : !data ? <PlayerSkeleton />
+    : <SynchronizedPlayer key={`${cache.getSessionId()}_${url}_${revision}`} data={data} sourceUrl={url} inline={!onClose}
+      onPlaybackStarted={onPlaybackStarted} onRetry={() => setRevision(value => value + 1)} />;
+
+  if (!onClose) return content;
+
   return <dialog ref={dialog} aria-label={title} className="podcast-player-dialog rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/80 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100"
-    onCancel={event => { event.preventDefault(); if (document.fullscreenElement) { void document.exitFullscreen(); } else onClose(); }}
+    onCancel={event => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (document.fullscreenElement) { void document.exitFullscreen(); } else onClose();
+    }}
     onKeyDown={event => event.stopPropagation()}
     onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <div className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-950">
-      <h2 className="min-w-0 break-words text-base font-bold sm:text-lg">{data?.title || title}</h2>
+    <div className="podcast-player-header sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-950">
+      <h2 className="min-w-0 break-words text-base font-bold sm:text-lg" title={data?.title || title}>{data?.title || title}</h2>
       <button type="button" aria-label={t('Schliessen')} onClick={onClose} className={`${buttonStyle} w-11 shrink-0 !px-0`}><X className="h-5 w-5" /></button>
     </div>
-    <div className="space-y-4 p-3 sm:p-5">
-      {error ? <ErrorNotice message={error} onRetry={() => setRevision(value => value + 1)} connectionInline /> : !data ? <PlayerSkeleton />
-        : <SynchronizedPlayer key={`${cache.getSessionId()}_${url}_${revision}`} data={data} sourceUrl={url} onRetry={() => setRevision(value => value + 1)} />}
-    </div>
+    <div className="podcast-player-body space-y-4 p-3 sm:p-5">{content}{details}</div>
   </dialog>;
 }
 
-function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInfo; sourceUrl: string; onRetry: () => void }) {
+function SynchronizedPlayer({ data, sourceUrl, inline, onPlaybackStarted, onRetry }: {
+  data: VideoStreamInfo; sourceUrl: string; inline: boolean; onPlaybackStarted?: (scope: string | null) => void; onRetry: () => void;
+}) {
   const [progressScope] = useState(() => cache.getSessionId());
   const [savedPreferences] = useState(() => readPlayerPreferences(progressScope));
   const preferences = useRef(savedPreferences);
@@ -112,6 +174,7 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
   const settingsButton = useRef<HTMLButtonElement>(null);
   const settingsPanel = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [mediaReady, setMediaReady] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [controlsFocused, setControlsFocused] = useState(false);
@@ -128,21 +191,29 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
   const wanted = useRef(false);
   const position = useRef(initialPosition);
   const metadataReady = useRef(false);
+  const progressChanged = useRef(false);
   const knownDuration = useRef(data.duration);
   const lastSaved = useRef(0);
   const lastStartedAt = useRef(savedProgress?.lastStartedAt || null);
   const completed = useRef(savedProgress?.completed || false);
+  const watched = useRef(savedProgress?.watched || []);
   const speed = useRef(savedPreferences.rate);
   const loudness = useRef(savedPreferences.volume);
   const controller = useRef<{ toggle: () => void; seek: (value: number) => void } | null>(null);
   const audioUrl = audioStream.renditions[audioQuality].url;
   const slidesUrl = slidesStream?.renditions[slidesQuality].url;
   const revealControls = () => { activity.current = Date.now(); setControlsVisible(true); };
-  const saveProgress = (force = false) => {
-    if (!metadataReady.current || (!force && Date.now() - lastSaved.current < 5000)) return;
+  const saveProgress = (force = false, master = audio.current) => {
+    if (!metadataReady.current || !progressChanged.current) return;
+    const wasCompleted = completed.current;
+    if (!wasCompleted) {
+      watched.current = mergeWatchedRanges(watched.current, master?.played);
+      completed.current = watchedFraction(watched.current, knownDuration.current) >= WATCHED_THRESHOLD;
+    }
+    if (!force && wasCompleted === completed.current && Date.now() - lastSaved.current < 5000) return;
     lastSaved.current = Date.now();
-    writeVideoProgress(sourceUrl, progressScope, { position: position.current, duration: knownDuration.current,
-      updatedAt: lastSaved.current, lastStartedAt: lastStartedAt.current, completed: completed.current });
+    writeVideoProgress(sourceUrl, progressScope, { position: completed.current ? 0 : position.current, duration: knownDuration.current,
+      updatedAt: lastSaved.current, lastStartedAt: lastStartedAt.current, completed: completed.current, watched: watched.current });
   };
 
   useEffect(() => {
@@ -169,11 +240,14 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
   }
   function toggleFullscreen() {
     revealControls();
-    if (document.fullscreenElement === playerArea.current) {
+    if (expanded) {
+      setExpanded(false);
+    } else if (document.fullscreenElement === playerArea.current) {
       void document.exitFullscreen().catch(() => setNotice(t('player.fullscreen_failed')));
     } else if (playerArea.current?.requestFullscreen && document.fullscreenEnabled) {
-      void playerArea.current.requestFullscreen().catch(() => setNotice(t('player.fullscreen_failed')));
-    } else setNotice(t('player.fullscreen_failed'));
+      const area = playerArea.current;
+      void area.requestFullscreen().catch(() => { if (area.isConnected) setExpanded(true); });
+    } else setExpanded(true);
   }
   function toggleCaptions() {
     revealControls();
@@ -230,20 +304,46 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
     };
   }, [captionsEnabled, captionIndex, data.captions, sourceUrl]);
 
-  // Capture shortcuts before native controls can turn Space into a second click.
-  // Native arrows still operate focused sliders and selects.
   useEffect(() => {
+    const area = playerArea.current;
+    if (!expanded || !area) return;
+    const previous = document.activeElement;
+    if (!area.contains(previous)) area.focus({ preventScroll: true });
+    const siblings: HTMLElement[] = [];
+    for (let element: HTMLElement = area; element.parentElement && !(element instanceof HTMLDialogElement); element = element.parentElement) {
+      for (const sibling of element.parentElement.children) {
+        if (sibling !== element && sibling instanceof HTMLElement && !sibling.inert) {
+          sibling.inert = true;
+          siblings.push(sibling);
+        }
+      }
+    }
+    return () => {
+      siblings.forEach(sibling => { sibling.inert = false; });
+      if (previous instanceof HTMLElement && previous.isConnected && !area.contains(previous)) previous.focus({ preventScroll: true });
+    };
+  }, [expanded]);
+
+  // Capture playback shortcuts while leaving the inline sidebar and native controls interactive.
+  useEffect(() => {
+    const ownsShortcut = (target: HTMLElement) => {
+      const area = playerArea.current;
+      const dialog = area?.closest('dialog');
+      const topDialog = Array.from(document.querySelectorAll('dialog:modal')).at(-1);
+      return Boolean(dialog && dialog === topDialog && (inline ? area?.contains(target) : dialog.contains(target) || target === document.body));
+    };
     const keydown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.altKey || event.metaKey) return;
       const target = event.target as HTMLElement;
-      if (target.isContentEditable || target.matches('textarea, input:not([type=range])')) return;
+      if (!ownsShortcut(target) || target.isContentEditable || target.matches('textarea, input:not([type=range])')) return;
       const key = event.key.toLowerCase();
       const space = event.code === 'Space' || key === ' ';
-      if (key === 'escape' && (settingsOpen || document.fullscreenElement === playerArea.current)) {
+      if (key === 'escape' && (settingsOpen || expanded || document.fullscreenElement === playerArea.current)) {
         event.preventDefault(); event.stopPropagation();
         if (settingsOpen) closeSettings(); else toggleFullscreen();
         return;
       }
+      if (inline && space && target.matches('button, select')) return;
       if (space || ['f', 'm', 'c'].includes(key)) {
         event.preventDefault(); event.stopPropagation();
         if (event.repeat) return;
@@ -263,7 +363,9 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
       } else if (key === 'enter' && target === playerArea.current) { event.preventDefault(); togglePlayback(); }
     };
     const keyup = (event: KeyboardEvent) => {
-      if (event.code === 'Space' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); }
+      const target = event.target as HTMLElement;
+      if (ownsShortcut(target) && (!inline || !target.matches('button, select')) &&
+          (event.code === 'Space' || event.key === ' ')) { event.preventDefault(); event.stopPropagation(); }
     };
     window.addEventListener('keydown', keydown, true);
     window.addEventListener('keyup', keyup, true);
@@ -272,12 +374,12 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
 
   useEffect(() => {
     revealControls();
-    if (controlsFocused || scrubbing || settingsOpen || error || buffering || (!playing && pointerInside)) return;
+    if (!mediaReady || controlsFocused || scrubbing || settingsOpen || error || buffering || (!playing && pointerInside)) return;
     const interval = window.setInterval(() => {
       if (Date.now() - activity.current >= 2500) { setControlsVisible(false); setPreviewTime(null); }
     }, 250);
     return () => window.clearInterval(interval);
-  }, [playing, controlsFocused, scrubbing, settingsOpen, pointerInside, error, buffering]);
+  }, [mediaReady, playing, controlsFocused, scrubbing, settingsOpen, pointerInside, error, buffering]);
 
   useEffect(() => {
     const update = () => setFullscreen(document.fullscreenElement === playerArea.current);
@@ -312,15 +414,18 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
       starting = true;
       try {
         await Promise.all(videos.map(video => video.play()));
-        if (active && wanted.current) setPlaying(true);
+        if (active && wanted.current) {
+          setPlaying(true);
+          onPlaybackStarted?.(progressScope);
+        }
         else videos.forEach(video => video.pause());
       } catch {
         if (active && wanted.current) { wanted.current = false; pause(); setBuffering(false); setError(t('player.play_failed')); }
       } finally { starting = false; }
     };
     const seek = (value: number) => {
+      progressChanged.current = true;
       position.current = Math.max(0, value);
-      completed.current = false;
       pause();
       for (const video of videos) if (video.readyState >= 1) video.currentTime = position.current;
       setTime(position.current);
@@ -329,8 +434,8 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
     controller.current = {
       toggle: () => {
         wanted.current = !wanted.current; setError(null);
-        if (wanted.current) { completed.current = false; lastStartedAt.current = Date.now(); saveProgress(true); void resume(); }
-        else { if (metadataReady.current && !master.seeking) position.current = master.currentTime; pause(); setBuffering(false); }
+        if (wanted.current) { progressChanged.current = true; lastStartedAt.current = Date.now(); saveProgress(true); void resume(); }
+        else { if (metadataReady.current && !master.seeking) position.current = master.currentTime; pause(); setBuffering(false); saveProgress(true); }
       },
       seek,
     };
@@ -356,17 +461,17 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
     });
     listen(master, 'timeupdate', () => {
       if (!metadataReady.current || master.seeking) return;
-      position.current = completed.current ? 0 : master.currentTime; setTime(master.currentTime);
+      position.current = master.currentTime; setTime(master.currentTime);
       saveProgress();
       if (follower && follower.readyState >= 1 && Math.abs(follower.currentTime - master.currentTime) > 0.3) follower.currentTime = master.currentTime;
     });
-    listen(master, 'ended', () => { wanted.current = false; pause(); setBuffering(false); completed.current = true; position.current = 0; saveProgress(true); });
+    listen(master, 'ended', () => { wanted.current = false; pause(); setBuffering(false); });
     master.muted = mutedRef.current; master.volume = loudness.current; master.src = audioUrl;
     if (follower && slidesUrl) { follower.muted = true; follower.src = slidesUrl; }
     videos.forEach(video => video.load());
     return () => {
-      if (metadataReady.current && !master.seeking && !completed.current) position.current = master.currentTime;
-      saveProgress(true); metadataReady.current = false;
+      if (metadataReady.current && !master.seeking) position.current = master.currentTime;
+      saveProgress(true, master); metadataReady.current = false;
       active = false; controller.current = null; removers.forEach(remove => remove());
       videos.forEach(video => { video.pause(); video.removeAttribute('src'); video.load(); });
     };
@@ -380,14 +485,13 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
   const previewChapterIndex = previewTime === null ? -1 : data.chapters.findLastIndex(chapter => chapter.time <= previewTime);
   const previewChapter = data.chapters[previewChapterIndex];
   const previewPercent = duration && previewTime !== null ? 100 * previewTime / duration : 0;
-  const overlayButton = 'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-white hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white';
   const previewAtPointer = (event: React.PointerEvent<HTMLInputElement>) => {
     if (!duration) return;
     const bounds = event.currentTarget.getBoundingClientRect();
     setPreviewTime(Math.max(0, Math.min(duration, (event.clientX - bounds.left - 8) / Math.max(1, bounds.width - 16) * duration)));
   };
   return <div>
-    <div ref={playerArea} data-player-layout={layout} className="player-stage bg-black" tabIndex={0} role="group" aria-label={t('player.controls')}
+    <div ref={playerArea} data-player-layout={layout} data-expanded={expanded || undefined} className="player-stage bg-black" tabIndex={0} role="group" aria-label={t('player.controls')}
       aria-keyshortcuts="Space f m c ArrowLeft ArrowRight" onClickCapture={event => {
         if (ignoreCanvasClick.current && (event.detail !== 0 || (event.nativeEvent as PointerEvent).pointerType)) { ignoreCanvasClick.current = false; event.preventDefault(); event.stopPropagation(); }
       }} onClick={event => {
@@ -428,7 +532,7 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
         onKeyDownCapture={() => setControlsFocused(true)}>
         {slidesStream && <>
           <div role="group" aria-label={t('player.layout')} className="flex">
-            {(['inset', 'split', 'slides'] as const).map(mode => <button type="button" key={mode} aria-pressed={layout === mode}
+            {playerLayouts.map(mode => <button type="button" key={mode} aria-pressed={layout === mode}
               aria-label={t(mode === 'inset' ? 'player.inset' : mode === 'split' ? 'player.split' : 'player.single')}
               title={t(mode === 'inset' ? 'player.inset' : mode === 'split' ? 'player.split' : 'player.single')}
               className={`${overlayButton} ${layout === mode ? 'bg-white/20' : ''}`} onClick={() => { setLayout(mode); remember({ layout: mode }); closeSettings(false); }}><LayoutIcon mode={mode} /></button>)}
@@ -456,22 +560,22 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
         <p className="mt-3 text-xs leading-relaxed text-slate-300">{t('player.shortcuts')}</p>
       </div>}
       <span id="player-shortcuts" className="sr-only">{t('player.shortcuts')}</span>
-      {!mediaReady && !error && <div data-media-skeleton role="status" aria-label={t('player.loading')} className="pointer-events-none absolute inset-0 z-10 rounded-xl bg-slate-200 motion-safe:animate-pulse dark:bg-slate-800" />}
-      {buffering && <p role="status" className="absolute left-3 top-3 z-10 rounded-lg bg-black/60 px-3 py-2 text-xs text-white">{t('player.buffering')}</p>}
+      {!mediaReady && !error && <PlayerLoading media />}
+      {mediaReady && buffering && <p role="status" className="absolute left-3 top-3 z-10 rounded-lg bg-black/60 px-3 py-2 text-xs text-white">{t('player.buffering')}</p>}
       <div className="player-overlay player-control-surface" data-visible={controlsVisible} data-preview={previewTime !== null} data-scrubbing={scrubbing}
         aria-hidden={!controlsVisible} inert={!controlsVisible}
         onFocusCapture={event => { if (lastInput.current === 'keyboard' || event.target.tagName === 'SELECT') setControlsFocused(true); }}
         onKeyDownCapture={() => setControlsFocused(true)}
         onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setControlsFocused(false); }}>
         <div className="player-timeline">
-          <span className="pointer-events-none absolute left-2 top-0 text-[10px] tabular-nums text-white">{timestamp(displayedTime)} / {timestamp(duration)}</span>
+          {mediaReady ? <PlayerClock time={displayedTime} duration={duration} /> : <PlayerClock />}
           <div className="player-timeline-track" aria-hidden="true">
-            <div className="h-full rounded-full bg-teal-400" style={{ width: `${duration ? Math.min(100, displayedTime / duration * 100) : 0}%` }} />
-            {duration > 0 && data.chapters.filter(chapter => chapter.time <= duration).map((chapter, index) =>
+            <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${mediaReady && duration ? Math.min(100, displayedTime / duration * 100) : 0}%` }} />
+            {mediaReady && duration > 0 && data.chapters.filter(chapter => chapter.time <= duration).map((chapter, index) =>
               <span key={index} data-chapter-time={chapter.time} className="player-chapter-marker" style={{ left: `${chapter.time / duration * 100}%` }} />)}
           </div>
           <input type="range" aria-label={t('player.seek')} aria-valuetext={timestamp(displayedTime)} min={0} max={duration || 1} step={0.1}
-            value={Math.min(displayedTime, duration || 1)} disabled={!duration} className="player-seek" aria-describedby="player-seek-help"
+            value={mediaReady ? Math.min(displayedTime, duration || 1) : 0} disabled={!mediaReady || !duration} className="player-seek" aria-describedby="player-seek-help"
             onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); dragging.current = true; setScrubbing(true); previewAtPointer(event); }}
             onPointerMove={previewAtPointer}
             onPointerUp={event => { dragging.current = false; setScrubbing(false); controller.current?.seek(Number(event.currentTarget.value)); if (event.pointerType !== 'mouse') setPreviewTime(null); }}
@@ -498,7 +602,7 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
           <button type="button" aria-label={t(muted || volume === 0 ? 'player.unmute' : 'player.mute')} aria-pressed={muted || volume === 0} aria-keyshortcuts="m" className={overlayButton} onClick={toggleMute}>
             <SpeakerIcon volume={volume} muted={muted || volume === 0} /></button>
           <label className="player-volume" title={t('player.volume')}><span className="sr-only">{t('player.volume')}</span>
-            <span className="player-volume-bar" aria-hidden="true" style={{ background: `linear-gradient(to right, #2dd4bf ${(muted ? 0 : volume) * 100}%, rgb(255 255 255 / .3) ${(muted ? 0 : volume) * 100}%)` }} />
+            <span className="player-volume-bar" aria-hidden="true" style={{ background: `linear-gradient(to right, var(--accent) ${(muted ? 0 : volume) * 100}%, rgb(255 255 255 / .3) ${(muted ? 0 : volume) * 100}%)` }} />
             <input type="range" min={0} max={1} step={0.05} value={volume} className="player-volume-range" aria-valuetext={t('player.volume_percent', { percent: Math.round(volume * 100) })} onChange={event => {
               const value = Number(event.target.value); setVolume(value); loudness.current = value;
               if (value > 0) { lastVolume.current = value; mutedRef.current = false; setMuted(false); }
@@ -509,10 +613,10 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
             const value = Number(event.target.value); setRate(value); speed.current = value; remember({ rate: value });
             if (lastInput.current === 'pointer') setControlsFocused(false);
             [audio.current, slides.current].forEach(video => { if (video) video.playbackRate = value; });
-          }}>{[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map(value => <option key={value} value={value}>{value}×</option>)}</select></label>
-          <span aria-hidden="true" />
-          {document.fullscreenEnabled && <button type="button" aria-label={t(fullscreen ? 'player.exit_fullscreen' : 'player.fullscreen')} className={overlayButton}
-            aria-keyshortcuts="f" onClick={toggleFullscreen}><Maximize className="h-4 w-4" /></button>}
+          }}>{playbackRates.map(value => <option key={value} value={value}>{value}×</option>)}</select></label>
+          <span aria-hidden="true" className="player-toolbar-spacer" />
+          <button type="button" aria-label={t(fullscreen || expanded ? 'player.exit_fullscreen' : 'player.fullscreen')} className={overlayButton}
+            aria-keyshortcuts="f" onClick={toggleFullscreen}>{fullscreen || expanded ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}</button>
         </div>
       </div>
     </div>

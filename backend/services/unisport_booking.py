@@ -216,10 +216,15 @@ def signed_off(rows, offer_id, begin):
     return bool(matches) and all(row.get('status') == 4 for row in matches)
 
 
-async def fresh(client, offer_id, begin, locale):
+async def fresh_offer(client, offer_id, begin, locale):
     raw = await client.offer(offer_id, locale)
     if raw.get('id') != offer_id or timestamp(occurrence(raw)) != timestamp(begin):
         raise BookingError('offer_changed')
+    return raw
+
+
+async def fresh(client, offer_id, begin, locale):
+    raw = await fresh_offer(client, offer_id, begin, locale)
     rows = await client.applications(locale)
     return raw, membership(rows, offer_id, begin), signed_off(rows, offer_id, begin)
 
@@ -325,12 +330,17 @@ def cancellation_retry_due(value):
     )
 
 
-async def reconcile(client, value, *, allow_cancel_retry=False):
+async def reconcile(client, value, *, allow_cancel_retry=False, apply_precondition_failed=False):
     # Neither absence nor HTTP 200 alone establishes a successful registration.
     try:
         offer_id = value['offer']['id']
         rows = matching_applications(await client.applications(value['locale']), offer_id, value['begin'])
         present = any(row.get('status') != 4 for row in rows)
+        if apply_precondition_failed:
+            existing = next((row for row in rows if row.get('status') in (8, 9, 10)), None)
+            if existing is not None:
+                value.update(phase='confirmed', provider_status=clean(existing.get('registration')))
+            return
         if value['kind'] == 'cancel' and not present:
             # An exact cancelled application remains positive evidence even
             # after the offer's next date has advanced.
@@ -355,7 +365,7 @@ async def reconcile(client, value, *, allow_cancel_retry=False):
         pass
 
 
-async def operate(owner, state, data, intent, step=None, supplied=None):
+async def operate(owner, state, data, intent, step=None, supplied=None, *, autosign=False):
     context, value = read(intent, owner, state)
     account = account_for(data)
     if context != context_key(account, value['offer']['id'], value['begin']):
@@ -381,8 +391,15 @@ async def operate(owner, state, data, intent, step=None, supplied=None):
                 if time.time() > value['expires_at']:
                     raise BookingError('intent_expired')
                 answers = validate_answers(value['fields'], supplied or {}) if step == 'answers' else None
+                autosign_quick = autosign and quick
                 try:
-                    raw, registered, _ = await fresh(client, value['offer']['id'], value['begin'], value['locale'])
+                    if autosign_quick:
+                        # AutoSignIn has just checked applications in prepare().
+                        # Recheck the exact occurrence and its terms before dispatch.
+                        raw = await fresh_offer(client, value['offer']['id'], value['begin'], value['locale'])
+                        registered = False
+                    else:
+                        raw, registered, _ = await fresh(client, value['offer']['id'], value['begin'], value['locale'])
                     if step != 'answers':
                         eligible(raw, registered, value['kind'])
                     elif raw.get('outage'):
@@ -437,6 +454,7 @@ async def operate(owner, state, data, intent, step=None, supplied=None):
                 put(intent, owner, state, context, value)
                 mutation_rejection = None
                 mutation_status_reason = ''
+                apply_precondition_failed = False
                 try:
                     async with private_lists.mutation(account):
                         result = await client.mutate(operation, identifier, value['locale'], answers=answers,
@@ -480,10 +498,15 @@ async def operate(owner, state, data, intent, step=None, supplied=None):
                     value['phase'] = 'uncertain'
                     if isinstance(exc, UnisportReadError) and exc.status_code is not None:
                         mutation_status_reason = clean(exc.reason) or f'HTTP {exc.status_code}'
-                        if exc.status_code in (400, 404, 409, 422):
+                        if exc.status_code == 412 and autosign_quick:
+                            # The provider refused this write. Read back before
+                            # deciding whether there is already a booking.
+                            mutation_rejection = 'booking_unavailable'
+                            apply_precondition_failed = True
+                        elif exc.status_code in (400, 404, 409, 422):
                             mutation_rejection = mutation_status_reason
                 if value['phase'] == 'uncertain':
-                    await reconcile(client, value)
+                    await reconcile(client, value, apply_precondition_failed=apply_precondition_failed)
                     if value['phase'] == 'uncertain':
                         if mutation_rejection:
                             value.update(phase='rejected', reason=mutation_rejection)

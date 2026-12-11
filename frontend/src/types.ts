@@ -100,6 +100,8 @@ export interface PodcastEpisode {
   uploaded_at?: string | null;
   presenter?: string;
   location?: string;
+  uploader?: string | null;
+  description?: string | null;
   preview_image?: string | null;
   stream_url?: string;
   status: string; // 'available' | 'scheduled'
@@ -108,6 +110,7 @@ export interface PodcastEpisode {
 export interface PodcastSeriesResponse {
   ref_id: string;
   title: string;
+  unavailable?: boolean;
   total_episodes: number;
   recorded_count: number;
   scheduled_count: number;

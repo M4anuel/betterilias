@@ -39,10 +39,15 @@ def parse_podcast_series(html_content: str, ref_id: str) -> PodcastSeriesRespons
     """
     soup = BeautifulSoup(html_content, "lxml")
 
-    # Series Title
-    title_elem = (
-        soup.select_one("h1.il_Header, h1.il-page-content-header, .ilTopTitle, h1")
-    )
+    # The page template includes a Terms of Service dialog even on failed requests.
+    title_elem = soup.select_one("h1.il_Header, h1.il-page-content-header, .ilTopTitle")
+    if title_elem is None:
+        title_elem = next((heading for heading in soup.select('h1') if not heading.find_parent(
+            lambda parent: parent.name == 'dialog' or parent.get('role') == 'dialog' or 'modal' in parent.get('class', [])
+        )), None)
+    if not soup.select_one('section.c-entity__container, .c-entity') and soup.select_one('#il_center_col .alert-danger, #ilContentContainer .alert-danger'):
+        return PodcastSeriesResponse.unavailable_series(ref_id)
+
     raw_title = title_elem.get_text(strip=True) if title_elem else f"Podcast {ref_id}"
     title = re.sub(r"^Podcast\s*(?:[A-Z0-9]+:\s*)?", "", strip_page_prefix(raw_title)).strip()
     if not title:
@@ -83,11 +88,10 @@ def parse_podcast_series(html_content: str, ref_id: str) -> PodcastSeriesRespons
                 if value:
                     properties[label_key(label.get_text(' ', strip=True))] = value.get_text(' ', strip=True)
 
-        field_labels = r'Date|Datum|Recording Date|Aufnahmedatum|Presenter|Vortragende[r]?|Referent(?:en)?|Location|Ort|Standort|Uploaded(?: on)?|Upload Date|Hochgeladen(?: am)?'
+        field_labels = r'Date|Datum|Recording Date|Aufnahmedatum|Presenter|Vortragende[r]?|Referent(?:en)?|Location|Room|Raum|Ort|Standort|Uploader|Uploaded by|Hochgeladen von|Description|Beschreibung|Uploaded(?: on)?|Upload Date|Hochgeladen(?: am)?'
         def field(*names):
-            direct = next((properties[label_key(name)] for name in names if label_key(name) in properties), None)
-            if direct:
-                return direct
+            if properties:
+                return next((properties[label_key(name)] for name in names if label_key(name) in properties), None)
             labels = '|'.join(re.escape(name) for name in names)
             match = re.search(rf'(?:^|\s)(?:{labels})\s*:?\s+(.+?)(?=\s+(?:{field_labels})\s*:?\s+|$)', details_text, re.I)
             return match[1].strip() if match else None
@@ -98,7 +102,7 @@ def parse_podcast_series(html_content: str, ref_id: str) -> PodcastSeriesRespons
         ep_pres = field('presenter', 'vortragende', 'vortragender', 'referent', 'referenten')
 
         # Location extraction
-        ep_loc = field('location', 'ort', 'standort')
+        ep_loc = field('location', 'room', 'raum', 'ort', 'standort')
 
         # Preview image
         img_elem = c.select_one(".c-entity__secondary-identifier img, img.img-responsive, img")
@@ -132,6 +136,8 @@ def parse_podcast_series(html_content: str, ref_id: str) -> PodcastSeriesRespons
                 uploaded_at=_date_iso(uploaded_date),
                 presenter=ep_pres,
                 location=ep_loc,
+                uploader=field('uploader', 'uploaded by', 'hochgeladen von'),
+                description=field('description', 'beschreibung'),
                 preview_image=preview_image,
                 stream_url=stream_url,
                 status=status,

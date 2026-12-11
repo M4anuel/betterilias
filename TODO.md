@@ -23,6 +23,7 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
 
 ## Unisport integration (in progress)
 
+- [x] Avoid a second application-list scan before AutoSignIn submits, verify existing bookings after provider HTTP 412, and rearm series after an unavailable submission (1.18.6).
 - [x] Show separate verified SWITCH and ILIAS states in the Companion and renew a confirmed expired ILIAS session for the same account (1.18.5).
 - [x] Record private, correlated UniSport booking attempt timing, provider eligibility, and rejection codes (1.18.4).
 - [x] Recheck authenticated registration windows and reschedule recurring AutoSignIn rules after a booking or unavailable occurrence (1.18.3).
@@ -617,6 +618,9 @@ Design and retained stream findings: [`docs/PODCAST_PLAYER.md`](docs/PODCAST_PLA
   - [x] Bandwidth Saver / Slides-Only Mode: Ability to set presenter video quality to lowest (480p) while keeping presentation slides at 1080p.
   - [x] Slide chapter navigation using Opencast `frameList` thumbnails and timestamps.
   - [x] Fast on-demand stream resolution for podcast episode IDs (`eid`).
+- [x] Default split podcast view with a collapsible recording list, device-local last playback, a shared sorting switch and fullscreen controls in both views.
+- [x] Show podcast controls and an indeterminate video loading indicator before playback is ready.
+- [x] Improve recording thumbnails and details, count watched coverage, and handle unavailable ILIAS series.
 
 - [ ] Validate authenticated playback after renewing the expired local ILIAS session, and verify real iOS Safari / Android Chrome playback. CDN byte-range checks and local Chromium decoding pass; these do not replace live account/device acceptance.
 
