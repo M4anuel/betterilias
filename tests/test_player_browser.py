@@ -12,6 +12,7 @@ from tests.test_mobile_refinement_browser import mock_api, assert_no_overflow
 pytestmark = pytest.mark.skipif(os.environ.get('BETTERILIAS_BROWSER_TESTS') != '1', reason='Opt-in Chromium media tests')
 URL = 'https://ilias.unibe.ch/ilias.php?cmdClass=xoctPlayerGUI&cmd=streamVideo&ref_id=60&eid=episode-one'
 MEDIA = (Path(__file__).parent / 'fixtures/player-test.mp4').read_bytes()
+LIST_VIEW = "localStorage.setItem('betterilias_player_preferences_local_podcast_view','list');"
 
 
 @pytest.mark.parametrize('width,height,language,scheme', [(320,740,'de','dark'),(390,800,'en','light'),(430,800,'de','light'),(768,850,'en','dark'),(1280,900,'de','dark'),(740,360,'en','light')])
@@ -28,7 +29,7 @@ def test_preferences_and_recording_sort(local_site,width,height,language,scheme)
         browser=p.chromium.launch(headless=True,channel=os.environ.get('BETTERILIAS_BROWSER_CHANNEL'))
         page=browser.new_page(viewport=dict(width=width,height=height),color_scheme=scheme,has_touch=width<768)
         page.set_default_timeout(10000)
-        page.add_init_script(f"localStorage.setItem('betterilias_language','{language}');localStorage.setItem('betterilias_theme_mode','{scheme}')")
+        page.add_init_script(LIST_VIEW + f"localStorage.setItem('betterilias_language','{language}');localStorage.setItem('betterilias_theme_mode','{scheme}')")
         def respond(route):
             if urlparse(route.request.url).path=='/api/podcasts/60':
                 route.fulfill(content_type='application/json',body=json.dumps(dict(ref_id='60',title='Lecture recordings',total_episodes=4,recorded_count=4,scheduled_count=0,pages_available=[],episodes=episodes)))
@@ -45,7 +46,7 @@ def test_preferences_and_recording_sort(local_site,width,height,language,scheme)
             page.wait_for_function("document.querySelectorAll('dialog video').length===2 && Array.from(document.querySelectorAll('dialog video')).every(v=>v.readyState>=3)")
         page.goto(local_site+'/?course=42')
         open_list()
-        field=page.get_by_role('button',name=tr('recordings.sort_by'),exact=True)
+        field=page.get_by_role('switch',name=tr('recordings.sort_by'),exact=True)
         direction=page.get_by_role('button',name=tr('recordings.direction'),exact=True)
         pw.expect(page.get_by_role('region',name=tr('Opencast Vorlesungsaufzeichnungen'),exact=True).get_by_role('combobox')).to_have_count(0)
         assert order()==['c','a','b','d']
@@ -108,7 +109,7 @@ def test_preferences_and_recording_sort(local_site,width,height,language,scheme)
         # Reload and another episode share preferences, but not playback clocks.
         page.reload()
         open_list()
-        pw.expect(field).to_have_attribute('aria-pressed','true')
+        pw.expect(field).to_have_attribute('aria-checked','false')
         pw.expect(direction).to_have_attribute('aria-pressed','false')
         open_player('b')
         pw.expect(dialog.locator('[data-stream=audio]')).to_be_hidden()
@@ -172,6 +173,133 @@ def media_route(route):
     route.fulfill(status=206 if match else 200, content_type='video/mp4', headers=headers, body=MEDIA[start:end+1])
 
 
+@pytest.mark.parametrize('width,height,language,scheme', [
+    (320, 740, 'de', 'dark'), (390, 800, 'en', 'light'), (430, 800, 'de', 'light'),
+    (768, 850, 'en', 'dark'), (1280, 900, 'de', 'dark'), (740, 360, 'en', 'light'),
+])
+def test_split_recordings_sidebar_resume_accent_and_fullscreen(local_site, width, height, language, scheme):
+    pw = pytest.importorskip('playwright.sync_api')
+    tr = json.loads((ROOT / 'locales' / f'{language}.json').read_text(encoding='utf-8')).__getitem__
+    episode = dict(id='episode-one', title='HS2026: Course - 2026-09-30 16:15', status='available', stream_url=URL,
+                   presenter='Prof. Dr. Alex Example, Dr. Taylor Example', recorded_at='2026-09-30T16:13:00+02:00',
+                   uploaded_at='2026-10-01T09:00:00+02:00')
+    bonus = dict(id='bonus', title='Bonus podcast', status='available', stream_url=URL.replace('episode-one', 'bonus'))
+    sync_enabled = width == 1280
+    progress_key = 'betterilias_video_progress_sync_60_episode-one'
+    server_settings = {'betterilias_video_progress_sync_60_bonus': json.dumps(dict(position=0, duration=12, completed=True))}
+
+    def respond(route):
+        path = urlparse(route.request.url).path
+        if path == '/api/user/customizations' and sync_enabled:
+            if route.request.method == 'PUT':
+                server_settings.update(route.request.post_data_json['settings'])
+            route.fulfill(json=dict(sync_decision='enabled', settings=server_settings))
+        elif path == '/api/podcasts/60':
+            route.fulfill(content_type='application/json', json=dict(ref_id='60', title='Lecture recordings',
+                total_episodes=2, recorded_count=2, scheduled_count=0, pages_available=[], episodes=[episode, bonus]))
+        else:
+            player_api(route)
+
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(headless=True, channel=os.environ.get('BETTERILIAS_BROWSER_CHANNEL'))
+        page = browser.new_page(viewport=dict(width=width, height=height), color_scheme=scheme,
+                                has_touch=width < 768, reduced_motion='reduce')
+        page.add_init_script(f"""
+            localStorage.setItem('betterilias_language', '{language}');
+            localStorage.setItem('betterilias_theme_mode', '{scheme}');
+            localStorage.setItem('betterilias_accent_color', '#f43f5e');
+            localStorage.setItem('ilias_course_nicknames', '{{"42":"My course"}}');
+        """)
+        page.route('**/api/**', respond)
+        page.route('**/media/**', media_route)
+        page.goto(local_site + '/?course=42')
+        trigger = page.get_by_text('Lecture recordings', exact=True)
+        trigger.wait_for()
+        if sync_enabled and page.evaluate("localStorage.getItem('betterilias_sync_decision')") != 'enabled':
+            # Recheck auth after the initial protected reads have settled.
+            page.evaluate("window.dispatchEvent(new Event('focus'))")
+            page.wait_for_function("localStorage.getItem('betterilias_sync_decision') === 'enabled'")
+        trigger.click()
+        dialog = page.get_by_role('dialog', name='Lecture recordings', exact=True)
+        pw.expect(dialog.get_by_text(tr('recordings.no_selection'))).to_be_visible()
+        sidebar = dialog.get_by_role('region', name=tr('Opencast Vorlesungsaufzeichnungen'))
+        sort = sidebar.get_by_role('switch')
+        pw.expect(sort).to_have_attribute('aria-checked', 'true')
+        assert sort.locator('span.relative').evaluate('e => getComputedStyle(e).backgroundColor') == 'rgb(244, 63, 94)'
+        card = sidebar.locator('[data-recording-id="episode-one"]')
+        pw.expect(card.get_by_role('heading')).to_have_text(tr('recordings.lecture').format(course='My course'))
+        pw.expect(card.get_by_text('30. Sep 2026, 16:15', exact=True)).to_be_visible()
+        pw.expect(card.get_by_text('Prof. Dr. Alex Example', exact=True)).to_be_visible()
+        pw.expect(card.get_by_text('Dr. Taylor Example', exact=True)).to_be_visible()
+        pw.expect(sidebar.get_by_role('heading', name='Bonus podcast')).to_be_visible()
+        if sync_enabled:
+            completed = sidebar.locator('[data-recording-id="bonus"]').get_by_role('progressbar', name=tr('recordings.watched'))
+            pw.expect(completed).to_have_attribute('aria-valuenow', '100')
+            assert completed.locator('div').evaluate('e => getComputedStyle(e).backgroundColor') == 'rgb(244, 63, 94)'
+        card.get_by_role('button').press('Enter')
+        pw.expect(page.locator('dialog:modal')).to_have_count(1)
+        stage = dialog.locator('[data-player-layout]')
+        pw.expect(stage).to_be_visible()
+        page.wait_for_function("document.querySelector('[data-stream=audio]')?.readyState >= 3")
+        if width >= 640:
+            assert sidebar.bounding_box()['x'] + sidebar.bounding_box()['width'] <= stage.bounding_box()['x']
+        assert stage.bounding_box()['y'] + stage.bounding_box()['height'] <= height
+        assert_no_overflow(page)
+        page.screenshot(path=f'.pytest_cache/podcast-split-{width}-{height}-{language}-{scheme}.png', animations='disabled')
+
+        play = stage.get_by_role('button', name=tr('player.play'), exact=True)
+        play.click()
+        page.wait_for_function("document.querySelector('[data-stream=audio]').currentTime > .4")
+        pause = stage.get_by_role('button', name=tr('player.pause'), exact=True)
+        if sync_enabled:
+            with page.expect_response(lambda response: response.url.endswith('/api/user/customizations')
+                                      and response.request.method == 'PUT' and progress_key in response.request.post_data_json.get('settings', {})):
+                pause.click()
+            assert all('last_podcast' not in key for key in server_settings)
+        else:
+            pause.click()
+        pw.expect(page.locator('#sync-dialog-title')).to_have_count(0)
+        fill = stage.locator('.player-timeline-track > div')
+        assert fill.evaluate('e => getComputedStyle(e).backgroundColor') == 'rgb(244, 63, 94)'
+        pw.expect(card.get_by_role('progressbar')).to_be_attached()
+        assert card.get_by_role('progressbar').locator('div').evaluate('e => getComputedStyle(e).backgroundColor') == 'rgb(244, 63, 94)'
+
+        dialog.get_by_role('button', name=tr('recordings.hide_sidebar')).click()
+        pw.expect(sidebar).to_be_hidden()
+        pw.expect(stage).to_be_visible()
+        # Exercise the in-dialog fallback when the stage cannot enter native fullscreen.
+        stage.evaluate("e => e.requestFullscreen = () => Promise.reject(new Error('Unavailable'))")
+        stage.hover()
+        stage.get_by_role('button', name=tr('player.fullscreen'), exact=True).click()
+        pw.expect(stage).to_have_attribute('data-expanded', 'true')
+        bounds = stage.bounding_box()
+        assert abs(bounds['height'] - height) < 2 and abs(bounds['width'] - width) < 2
+        page.screenshot(path=f'.pytest_cache/podcast-fullscreen-{width}-{height}-{language}-{scheme}.png', animations='disabled')
+        stage.get_by_role('button', name=tr('player.exit_fullscreen'), exact=True).click()
+        pw.expect(stage).not_to_have_attribute('data-expanded', 'true')
+        dialog.get_by_role('button', name=tr('recordings.show_sidebar')).click()
+        sort.press('Space')
+        pw.expect(sort).to_have_attribute('aria-checked', 'false')
+        dialog.get_by_role('button', name=tr('Schliessen'), exact=True).click()
+
+        page.reload()
+        page.get_by_text('Lecture recordings', exact=True).click()
+        pw.expect(stage).to_be_visible()
+        page.wait_for_function("document.querySelector('[data-stream=audio]')?.currentTime > .3")
+        assert stage.locator('[data-stream=audio]').evaluate('v => v.paused')
+        assert page.evaluate("localStorage.getItem('betterilias_player_preferences_local_last_podcast_60')") == 'episode-one'
+        dialog.get_by_role('button', name=tr('recordings.list_view')).click()
+        pw.expect(sort).to_have_attribute('aria-checked', 'false')
+        pw.expect(stage).to_have_count(0)
+        card.get_by_role('button', name=tr('recordings.play'), exact=True).click()
+        pw.expect(page.locator('dialog.podcast-player-dialog').get_by_role('button', name=tr('player.fullscreen'), exact=True)).to_be_visible()
+        page.keyboard.press('Escape')
+        pw.expect(dialog).to_be_visible()
+        dialog.get_by_role('button', name=tr('recordings.split_view')).click()
+        pw.expect(stage).to_be_visible()
+        browser.close()
+
+
 @pytest.mark.parametrize('width,height', [(320,740), (390,800), (430,800), (768,850), (1280,900), (740,360)])
 @pytest.mark.parametrize('language,scheme', [('de','dark'), ('de','light'), ('en','dark'), ('en','light')])
 def test_dual_stream_playback_quality_layouts_and_chapters(local_site, width, height, language, scheme):
@@ -181,7 +309,7 @@ def test_dual_stream_playback_quality_layouts_and_chapters(local_site, width, he
         browser = p.chromium.launch(headless=True, channel=os.environ.get('BETTERILIAS_BROWSER_CHANNEL'))
         page = browser.new_page(viewport=dict(width=width, height=height), color_scheme=scheme, has_touch=width < 768)
         page.set_default_timeout(10000)
-        page.add_init_script(f"localStorage.setItem('betterilias_language', '{language}');localStorage.setItem('betterilias_theme_mode', '{scheme}');")
+        page.add_init_script(LIST_VIEW + f"localStorage.setItem('betterilias_language', '{language}');localStorage.setItem('betterilias_theme_mode', '{scheme}');")
         requests, errors, held = [], [], []
         def respond(route):
             if '/video-stream-info' in route.request.url:
@@ -292,7 +420,7 @@ def test_overlay_loading_drag_previews_inactivity_and_keyboard(local_site,width)
         browser=p.chromium.launch(headless=True,channel=os.environ.get('BETTERILIAS_BROWSER_CHANNEL'))
         page=browser.new_page(viewport=dict(width=width,height=800),has_touch=True,reduced_motion='reduce')
         page.set_default_timeout(10000)
-        page.add_init_script("localStorage.setItem('betterilias_language','en')")
+        page.add_init_script(LIST_VIEW + "localStorage.setItem('betterilias_language','en')")
         page.route('**/api/**',lambda route: player_api(route))
         held=[]
         released=[False]
@@ -304,7 +432,7 @@ def test_overlay_loading_drag_previews_inactivity_and_keyboard(local_site,width)
         page.route('**/media/**',hold_media)
         page.goto(local_site+'/?course=42')
         page.get_by_text('Lecture recordings',exact=True).click()
-        page.get_by_role('button',name='Stream',exact=True).click()
+        page.get_by_role('button',name='Play recording',exact=True).click()
         dialog=page.locator('dialog.podcast-player-dialog')
         pw.expect(dialog.locator('[data-media-skeleton]')).to_be_visible()
         stage=dialog.locator('[data-player-layout]')
@@ -433,7 +561,7 @@ def test_single_stream_and_resolution_failure(local_site, single, failure):
     with pw.sync_playwright() as p:
         browser=p.chromium.launch(headless=True, channel=os.environ.get('BETTERILIAS_BROWSER_CHANNEL'))
         page=browser.new_page()
-        page.add_init_script("localStorage.setItem('betterilias_language','en')")
+        page.add_init_script(LIST_VIEW + "localStorage.setItem('betterilias_language','en')")
         page.route('**/api/**', lambda route: player_api(route, single=single, failure=failure))
         page.route('**/media/**',media_route)
         page.goto(local_site+'/?course=42')
@@ -468,7 +596,7 @@ def test_keyboard_canvas_layout_settings_and_subtitles(local_site,width,height,l
         browser=p.chromium.launch(headless=True,channel=os.environ.get('BETTERILIAS_BROWSER_CHANNEL'))
         page=browser.new_page(viewport=dict(width=width,height=height),color_scheme=scheme,has_touch=True,reduced_motion='reduce')
         page.set_default_timeout(10000)
-        page.add_init_script(f"localStorage.setItem('betterilias_language','{language}');localStorage.setItem('betterilias_theme_mode','{scheme}')")
+        page.add_init_script(LIST_VIEW + f"localStorage.setItem('betterilias_language','{language}');localStorage.setItem('betterilias_theme_mode','{scheme}')")
         page.route('**/api/**',lambda route:player_api(route,captions=True))
         page.route('**/media/**',media_route)
         errors=[]
@@ -593,7 +721,7 @@ def test_player_resume_volume_and_taller_geometry(local_site,width,height):
         browser=p.chromium.launch(headless=True,channel=os.environ.get('BETTERILIAS_BROWSER_CHANNEL'))
         page=browser.new_page(viewport=dict(width=width,height=height),has_touch=width<768)
         page.set_default_timeout(10000)
-        page.add_init_script("localStorage.setItem('betterilias_language','en')")
+        page.add_init_script(LIST_VIEW + "localStorage.setItem('betterilias_language','en')")
         native_url=[URL]
         def respond(route):
             if urlparse(route.request.url).path=='/api/podcasts/60':
@@ -604,7 +732,7 @@ def test_player_resume_volume_and_taller_geometry(local_site,width,height):
         page.route('**/api/**',respond)
         page.route('**/media/**',media_route)
         def open_player():
-            page.get_by_role('button',name='Stream',exact=True).click()
+            page.get_by_role('button',name='Play recording',exact=True).click()
             page.wait_for_function("document.querySelectorAll('dialog video').length===2 && Array.from(document.querySelectorAll('dialog video')).every(v=>v.readyState>=3 && !v.seeking)")
         page.goto(local_site+'/?course=42')
         page.get_by_text('Lecture recordings',exact=True).click()

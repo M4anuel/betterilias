@@ -2327,8 +2327,10 @@ export const CourseView: React.FC<CourseViewProps> = ({
       {/* Opencast Podcast Modal */}
       {activePodcast && (
         <PodcastModal
+          key={activePodcast.refId}
           refId={activePodcast.refId}
           title={activePodcast.title}
+          courseTitle={courseNickname}
           onClose={() => setActivePodcast(null)}
           onNewPodcastFound={(count, epTitle) => {
             if (onNotifyChange) {

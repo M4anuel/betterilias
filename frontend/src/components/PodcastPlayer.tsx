@@ -1,7 +1,7 @@
 import { ErrorNotice } from './ErrorNotice';
 import { useConnectionRetry } from '../lib/connection';
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, Captions, Maximize, Pause, Play, Settings2, X } from 'lucide-react';
+import { ArrowLeftRight, Captions, Maximize, Minimize, Pause, Play, Settings2, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { t, useLanguage } from '../lib/i18n';
 import { VideoStreamInfo } from '../types';
@@ -38,7 +38,9 @@ function PlayerSkeleton() {
   </div>;
 }
 
-export function PodcastPlayer({ url, title, onClose }: { url: string; title: string; onClose: () => void }) {
+type PodcastPlayerProps = { url: string; title: string; onClose?: () => void; onPlaybackStarted?: (scope: string | null) => void };
+
+export function PodcastPlayer({ url, title, onClose, onPlaybackStarted }: PodcastPlayerProps) {
   useLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const [data, setData] = useState<VideoStreamInfo | null>(null);
@@ -48,8 +50,9 @@ export function PodcastPlayer({ url, title, onClose }: { url: string; title: str
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     const element = dialog.current;
-    element?.showModal();
-    return () => { element?.close(); previous?.focus({ preventScroll: true }); };
+    if (!element) return;
+    element.showModal();
+    return () => { element.close(); previous?.focus({ preventScroll: true }); };
   }, []);
   useEffect(() => {
     let active = true;
@@ -59,22 +62,31 @@ export function PodcastPlayer({ url, title, onClose }: { url: string; title: str
     }).catch(error => { if (active) setError(error.message || t('player.resolve_failed')); });
     return () => { active = false; };
   }, [url, revision]);
+  const content = error ? <ErrorNotice message={error} onRetry={() => setRevision(value => value + 1)} connectionInline /> : !data ? <PlayerSkeleton />
+    : <SynchronizedPlayer key={`${cache.getSessionId()}_${url}_${revision}`} data={data} sourceUrl={url} inline={!onClose}
+      onPlaybackStarted={onPlaybackStarted} onRetry={() => setRevision(value => value + 1)} />;
+
+  if (!onClose) return content;
+
   return <dialog ref={dialog} aria-label={title} className="podcast-player-dialog rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/80 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100"
-    onCancel={event => { event.preventDefault(); if (document.fullscreenElement) { void document.exitFullscreen(); } else onClose(); }}
+    onCancel={event => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (document.fullscreenElement) { void document.exitFullscreen(); } else onClose();
+    }}
     onKeyDown={event => event.stopPropagation()}
     onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <div className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-950">
-      <h2 className="min-w-0 break-words text-base font-bold sm:text-lg">{data?.title || title}</h2>
+    <div className="podcast-player-header sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-950">
+      <h2 className="min-w-0 break-words text-base font-bold sm:text-lg" title={data?.title || title}>{data?.title || title}</h2>
       <button type="button" aria-label={t('Schliessen')} onClick={onClose} className={`${buttonStyle} w-11 shrink-0 !px-0`}><X className="h-5 w-5" /></button>
     </div>
-    <div className="space-y-4 p-3 sm:p-5">
-      {error ? <ErrorNotice message={error} onRetry={() => setRevision(value => value + 1)} connectionInline /> : !data ? <PlayerSkeleton />
-        : <SynchronizedPlayer key={`${cache.getSessionId()}_${url}_${revision}`} data={data} sourceUrl={url} onRetry={() => setRevision(value => value + 1)} />}
-    </div>
+    <div className="podcast-player-body space-y-4 p-3 sm:p-5">{content}</div>
   </dialog>;
 }
 
-function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInfo; sourceUrl: string; onRetry: () => void }) {
+function SynchronizedPlayer({ data, sourceUrl, inline, onPlaybackStarted, onRetry }: {
+  data: VideoStreamInfo; sourceUrl: string; inline: boolean; onPlaybackStarted?: (scope: string | null) => void; onRetry: () => void;
+}) {
   const [progressScope] = useState(() => cache.getSessionId());
   const [savedPreferences] = useState(() => readPlayerPreferences(progressScope));
   const preferences = useRef(savedPreferences);
@@ -112,6 +124,7 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
   const settingsButton = useRef<HTMLButtonElement>(null);
   const settingsPanel = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [mediaReady, setMediaReady] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [controlsFocused, setControlsFocused] = useState(false);
@@ -128,6 +141,7 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
   const wanted = useRef(false);
   const position = useRef(initialPosition);
   const metadataReady = useRef(false);
+  const progressChanged = useRef(false);
   const knownDuration = useRef(data.duration);
   const lastSaved = useRef(0);
   const lastStartedAt = useRef(savedProgress?.lastStartedAt || null);
@@ -139,7 +153,7 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
   const slidesUrl = slidesStream?.renditions[slidesQuality].url;
   const revealControls = () => { activity.current = Date.now(); setControlsVisible(true); };
   const saveProgress = (force = false) => {
-    if (!metadataReady.current || (!force && Date.now() - lastSaved.current < 5000)) return;
+    if (!metadataReady.current || !progressChanged.current || (!force && Date.now() - lastSaved.current < 5000)) return;
     lastSaved.current = Date.now();
     writeVideoProgress(sourceUrl, progressScope, { position: position.current, duration: knownDuration.current,
       updatedAt: lastSaved.current, lastStartedAt: lastStartedAt.current, completed: completed.current });
@@ -169,11 +183,14 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
   }
   function toggleFullscreen() {
     revealControls();
-    if (document.fullscreenElement === playerArea.current) {
+    if (expanded) {
+      setExpanded(false);
+    } else if (document.fullscreenElement === playerArea.current) {
       void document.exitFullscreen().catch(() => setNotice(t('player.fullscreen_failed')));
     } else if (playerArea.current?.requestFullscreen && document.fullscreenEnabled) {
-      void playerArea.current.requestFullscreen().catch(() => setNotice(t('player.fullscreen_failed')));
-    } else setNotice(t('player.fullscreen_failed'));
+      const area = playerArea.current;
+      void area.requestFullscreen().catch(() => { if (area.isConnected) setExpanded(true); });
+    } else setExpanded(true);
   }
   function toggleCaptions() {
     revealControls();
@@ -230,20 +247,46 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
     };
   }, [captionsEnabled, captionIndex, data.captions, sourceUrl]);
 
-  // Capture shortcuts before native controls can turn Space into a second click.
-  // Native arrows still operate focused sliders and selects.
   useEffect(() => {
+    const area = playerArea.current;
+    if (!expanded || !area) return;
+    const previous = document.activeElement;
+    if (!area.contains(previous)) area.focus({ preventScroll: true });
+    const siblings: HTMLElement[] = [];
+    for (let element: HTMLElement = area; element.parentElement && !(element instanceof HTMLDialogElement); element = element.parentElement) {
+      for (const sibling of element.parentElement.children) {
+        if (sibling !== element && sibling instanceof HTMLElement && !sibling.inert) {
+          sibling.inert = true;
+          siblings.push(sibling);
+        }
+      }
+    }
+    return () => {
+      siblings.forEach(sibling => { sibling.inert = false; });
+      if (previous instanceof HTMLElement && previous.isConnected && !area.contains(previous)) previous.focus({ preventScroll: true });
+    };
+  }, [expanded]);
+
+  // Capture playback shortcuts while leaving the inline sidebar and native controls interactive.
+  useEffect(() => {
+    const ownsShortcut = (target: HTMLElement) => {
+      const area = playerArea.current;
+      const dialog = area?.closest('dialog');
+      const topDialog = Array.from(document.querySelectorAll('dialog:modal')).at(-1);
+      return Boolean(dialog && dialog === topDialog && (inline ? area?.contains(target) : dialog.contains(target) || target === document.body));
+    };
     const keydown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.altKey || event.metaKey) return;
       const target = event.target as HTMLElement;
-      if (target.isContentEditable || target.matches('textarea, input:not([type=range])')) return;
+      if (!ownsShortcut(target) || target.isContentEditable || target.matches('textarea, input:not([type=range])')) return;
       const key = event.key.toLowerCase();
       const space = event.code === 'Space' || key === ' ';
-      if (key === 'escape' && (settingsOpen || document.fullscreenElement === playerArea.current)) {
+      if (key === 'escape' && (settingsOpen || expanded || document.fullscreenElement === playerArea.current)) {
         event.preventDefault(); event.stopPropagation();
         if (settingsOpen) closeSettings(); else toggleFullscreen();
         return;
       }
+      if (inline && space && target.matches('button, select')) return;
       if (space || ['f', 'm', 'c'].includes(key)) {
         event.preventDefault(); event.stopPropagation();
         if (event.repeat) return;
@@ -263,7 +306,9 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
       } else if (key === 'enter' && target === playerArea.current) { event.preventDefault(); togglePlayback(); }
     };
     const keyup = (event: KeyboardEvent) => {
-      if (event.code === 'Space' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); }
+      const target = event.target as HTMLElement;
+      if (ownsShortcut(target) && (!inline || !target.matches('button, select')) &&
+          (event.code === 'Space' || event.key === ' ')) { event.preventDefault(); event.stopPropagation(); }
     };
     window.addEventListener('keydown', keydown, true);
     window.addEventListener('keyup', keyup, true);
@@ -312,13 +357,17 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
       starting = true;
       try {
         await Promise.all(videos.map(video => video.play()));
-        if (active && wanted.current) setPlaying(true);
+        if (active && wanted.current) {
+          setPlaying(true);
+          onPlaybackStarted?.(progressScope);
+        }
         else videos.forEach(video => video.pause());
       } catch {
         if (active && wanted.current) { wanted.current = false; pause(); setBuffering(false); setError(t('player.play_failed')); }
       } finally { starting = false; }
     };
     const seek = (value: number) => {
+      progressChanged.current = true;
       position.current = Math.max(0, value);
       completed.current = false;
       pause();
@@ -329,8 +378,8 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
     controller.current = {
       toggle: () => {
         wanted.current = !wanted.current; setError(null);
-        if (wanted.current) { completed.current = false; lastStartedAt.current = Date.now(); saveProgress(true); void resume(); }
-        else { if (metadataReady.current && !master.seeking) position.current = master.currentTime; pause(); setBuffering(false); }
+        if (wanted.current) { progressChanged.current = true; completed.current = false; lastStartedAt.current = Date.now(); saveProgress(true); void resume(); }
+        else { if (metadataReady.current && !master.seeking) position.current = master.currentTime; pause(); setBuffering(false); saveProgress(true); }
       },
       seek,
     };
@@ -387,7 +436,7 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
     setPreviewTime(Math.max(0, Math.min(duration, (event.clientX - bounds.left - 8) / Math.max(1, bounds.width - 16) * duration)));
   };
   return <div>
-    <div ref={playerArea} data-player-layout={layout} className="player-stage bg-black" tabIndex={0} role="group" aria-label={t('player.controls')}
+    <div ref={playerArea} data-player-layout={layout} data-expanded={expanded || undefined} className="player-stage bg-black" tabIndex={0} role="group" aria-label={t('player.controls')}
       aria-keyshortcuts="Space f m c ArrowLeft ArrowRight" onClickCapture={event => {
         if (ignoreCanvasClick.current && (event.detail !== 0 || (event.nativeEvent as PointerEvent).pointerType)) { ignoreCanvasClick.current = false; event.preventDefault(); event.stopPropagation(); }
       }} onClick={event => {
@@ -466,7 +515,7 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
         <div className="player-timeline">
           <span className="pointer-events-none absolute left-2 top-0 text-[10px] tabular-nums text-white">{timestamp(displayedTime)} / {timestamp(duration)}</span>
           <div className="player-timeline-track" aria-hidden="true">
-            <div className="h-full rounded-full bg-teal-400" style={{ width: `${duration ? Math.min(100, displayedTime / duration * 100) : 0}%` }} />
+            <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${duration ? Math.min(100, displayedTime / duration * 100) : 0}%` }} />
             {duration > 0 && data.chapters.filter(chapter => chapter.time <= duration).map((chapter, index) =>
               <span key={index} data-chapter-time={chapter.time} className="player-chapter-marker" style={{ left: `${chapter.time / duration * 100}%` }} />)}
           </div>
@@ -498,7 +547,7 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
           <button type="button" aria-label={t(muted || volume === 0 ? 'player.unmute' : 'player.mute')} aria-pressed={muted || volume === 0} aria-keyshortcuts="m" className={overlayButton} onClick={toggleMute}>
             <SpeakerIcon volume={volume} muted={muted || volume === 0} /></button>
           <label className="player-volume" title={t('player.volume')}><span className="sr-only">{t('player.volume')}</span>
-            <span className="player-volume-bar" aria-hidden="true" style={{ background: `linear-gradient(to right, #2dd4bf ${(muted ? 0 : volume) * 100}%, rgb(255 255 255 / .3) ${(muted ? 0 : volume) * 100}%)` }} />
+            <span className="player-volume-bar" aria-hidden="true" style={{ background: `linear-gradient(to right, var(--accent) ${(muted ? 0 : volume) * 100}%, rgb(255 255 255 / .3) ${(muted ? 0 : volume) * 100}%)` }} />
             <input type="range" min={0} max={1} step={0.05} value={volume} className="player-volume-range" aria-valuetext={t('player.volume_percent', { percent: Math.round(volume * 100) })} onChange={event => {
               const value = Number(event.target.value); setVolume(value); loudness.current = value;
               if (value > 0) { lastVolume.current = value; mutedRef.current = false; setMuted(false); }
@@ -511,8 +560,8 @@ function SynchronizedPlayer({ data, sourceUrl, onRetry }: { data: VideoStreamInf
             [audio.current, slides.current].forEach(video => { if (video) video.playbackRate = value; });
           }}>{[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map(value => <option key={value} value={value}>{value}×</option>)}</select></label>
           <span aria-hidden="true" />
-          {document.fullscreenEnabled && <button type="button" aria-label={t(fullscreen ? 'player.exit_fullscreen' : 'player.fullscreen')} className={overlayButton}
-            aria-keyshortcuts="f" onClick={toggleFullscreen}><Maximize className="h-4 w-4" /></button>}
+          <button type="button" aria-label={t(fullscreen || expanded ? 'player.exit_fullscreen' : 'player.fullscreen')} className={overlayButton}
+            aria-keyshortcuts="f" onClick={toggleFullscreen}>{fullscreen || expanded ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}</button>
         </div>
       </div>
     </div>

@@ -416,7 +416,7 @@ export const customizationSync = {
     if (!snapshot.authenticated) return;
 
     if (snapshot.decision === 'unset') {
-      if (!snapshot.shouldPrompt) {
+      if (!snapshot.shouldPrompt && !key.startsWith(VIDEO_SYNC_PREFIX)) {
         updateSnapshot({ shouldPrompt: true });
       }
       return;
