@@ -52,26 +52,31 @@ export const MobileSessionShare: React.FC<{ isAuthenticated: boolean }> = ({ isA
     catch { /* Invalid addresses are explained inline; no credentials are stored here. */ }
   };
   return <section className="space-y-3" aria-label={t("Handy verbinden")}>
-    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-      <div className="space-y-0.5 min-w-0">
-        <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
-          <Smartphone className="h-4 w-4 text-[#0AACA5] shrink-0" aria-hidden="true" />
-          <span>{t("Handy verbinden")}</span>
-        </div>
-        {!isAuthenticated && (
-          <p className="text-xs text-slate-500 dark:text-slate-400">{t("Synchronisiere zuerst deine ILIAS-Sitzung am Desktop.")}</p>
-        )}
+    <div className="space-y-0.5 min-w-0">
+      <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+        <Smartphone className="h-4 w-4 text-[#0AACA5] shrink-0" aria-hidden="true" />
+        <span>{t("Handy verbinden")}</span>
       </div>
-      {isAuthenticated && !expanded && (
-        <button
-          type="button"
-          onClick={showCode}
-          className="min-h-11 w-full sm:w-auto shrink-0 rounded-xl bg-teal-50 dark:bg-teal-950/40 px-4 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-100 dark:text-teal-200 dark:hover:bg-teal-950/60 transition cursor-pointer"
-        >
-          {t("QR-Code anzeigen")}
-        </button>
+      {!isAuthenticated && (
+        <p className="text-xs text-slate-500 dark:text-slate-400">{t("Synchronisiere zuerst deine ILIAS-Sitzung am Desktop.")}</p>
       )}
     </div>
+    {isAuthenticated && !expanded && (
+      <div className="relative mx-auto w-fit rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-700">
+        <div className="blur-[6px] opacity-40 select-none pointer-events-none" aria-hidden="true">
+          <QRCodeSVG value="https://betterilias.ch/connect" size={160} level="M" marginSize={1} />
+        </div>
+        <div className="absolute inset-0 flex items-center justify-center p-3">
+          <button
+            type="button"
+            onClick={showCode}
+            className="min-h-11 rounded-xl bg-[#0AACA5] px-4 py-2 text-xs font-bold text-white shadow-md hover:bg-[#099891] transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AACA5]"
+          >
+            {t("QR-Code anzeigen")}
+          </button>
+        </div>
+      </div>
+    )}
     {isAuthenticated && expanded && (
       <div className="space-y-2.5 pt-1">
         <label className="block text-xs font-medium text-slate-700 dark:text-slate-300" htmlFor="mobile-app-address">{t("BetterIlias-Adresse für das Handy")}</label>
