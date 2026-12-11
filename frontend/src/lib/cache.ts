@@ -866,8 +866,8 @@ export const cache = {
       const incomingCount = (data?.episodes?.length || 0) + (data?.clips?.length || 0);
       const existingCount = (existing?.episodes?.length || 0) + (existing?.clips?.length || 0);
 
-      // GUARD: Never overwrite populated cache with empty response!
-      if (existingCount > 0 && incomingCount === 0) {
+      // A confirmed unavailable series supersedes stale recordings.
+      if (existingCount > 0 && incomingCount === 0 && !data?.unavailable) {
         console.warn(
           `Prevented overwriting populated podcast cache for ${refId} with empty data`
         );

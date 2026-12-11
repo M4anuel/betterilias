@@ -620,6 +620,7 @@ Design and retained stream findings: [`docs/PODCAST_PLAYER.md`](docs/PODCAST_PLA
   - [x] Fast on-demand stream resolution for podcast episode IDs (`eid`).
 - [x] Default split podcast view with a collapsible recording list, device-local last playback, a shared sorting switch and fullscreen controls in both views.
 - [x] Show podcast controls and an indeterminate video loading indicator before playback is ready.
+- [x] Improve recording thumbnails and details, count watched coverage, and handle unavailable ILIAS series.
 
 - [ ] Validate authenticated playback after renewing the expired local ILIAS session, and verify real iOS Safari / Android Chrome playback. CDN byte-range checks and local Chromium decoding pass; these do not replace live account/device acceptance.
 

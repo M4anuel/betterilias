@@ -601,10 +601,12 @@ class IliasClient(ForumPageMixin, ForumMixin, AuthoringMixin, ManagementMixin):
         async with self.session_manager.get_http_client() as client:
             resp = await client.get(base_podcast_url)
             self._check_response_for_session_loss(resp, base_podcast_url)
-            if "xoct" not in resp.text and "c-entity" not in resp.text:
+            if resp.status_code in (404, 410) or ("xoct" not in resp.text and "c-entity" not in resp.text):
                 resp = await client.get(fallback_repo_url)
                 self._check_response_for_session_loss(resp, fallback_repo_url)
 
+            if resp.status_code in (404, 410):
+                return PodcastSeriesResponse.unavailable_series(ref_id)
             series_data = parse_podcast_series(resp.text, ref_id=ref_id)
 
             if series_data.pages_available:

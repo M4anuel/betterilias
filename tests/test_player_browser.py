@@ -190,11 +190,11 @@ def test_split_recordings_sidebar_resume_accent_and_fullscreen(local_site, width
     tr = json.loads((ROOT / 'locales' / f'{language}.json').read_text(encoding='utf-8')).__getitem__
     episode = dict(id='episode-one', title='HS2026: Course - 2026-09-30 16:15', status='available', stream_url=URL,
                    presenter='Prof. Dr. Alex Example, Dr. Taylor Example', recorded_at='2026-09-30T16:13:00+02:00',
-                   uploaded_at='2026-10-01T09:00:00+02:00')
+                   uploaded_at='2026-10-01T09:00:00+02:00', uploader='Media Team', location='Room 12', description='Course recording notes')
     bonus = dict(id='bonus', title='Bonus podcast', status='available', stream_url=URL.replace('episode-one', 'bonus'))
     sync_enabled = width == 1280
     progress_key = 'betterilias_video_progress_sync_60_episode-one'
-    server_settings = {'betterilias_video_progress_sync_60_bonus': json.dumps(dict(position=0, duration=12, completed=True))}
+    server_settings = {'betterilias_video_progress_sync_60_bonus': json.dumps(dict(position=11.8, duration=12, completed=False))}
     first_stream_request = []
     stream_released = False
 
@@ -239,6 +239,10 @@ def test_split_recordings_sidebar_resume_accent_and_fullscreen(local_site, width
         pw.expect(sort).to_have_attribute('aria-checked', 'true')
         assert sort.locator('span.relative').evaluate('e => getComputedStyle(e).backgroundColor') == 'rgb(244, 63, 94)'
         card = sidebar.locator('[data-recording-id="episode-one"]')
+        thumbnail = card.locator('.podcast-thumbnail')
+        icon = card.locator('.podcast-card-play-icon')
+        pw.expect(icon).to_be_visible()
+        assert thumbnail.bounding_box()['width'] >= 100
         pw.expect(card.get_by_role('heading')).to_have_text(tr('recordings.lecture').format(course='My course'))
         pw.expect(card.get_by_text('30. Sep 2026, 16:15', exact=True)).to_be_visible()
         pw.expect(card.get_by_text('Prof. Dr. Alex Example', exact=True)).to_be_visible()
@@ -251,6 +255,8 @@ def test_split_recordings_sidebar_resume_accent_and_fullscreen(local_site, width
         with page.expect_request('**/api/**/video-stream-info?*'):
             card.get_by_role('button').press('Enter')
         pw.expect(page.locator('dialog:modal')).to_have_count(1)
+        pw.expect(icon).to_have_count(0)
+        pw.expect(card.get_by_role('button')).to_have_attribute('aria-current', 'true')
         skeleton = dialog.locator('[data-player-skeleton]')
         pw.expect(skeleton.locator('.player-top-controls[inert]')).to_be_visible()
         pw.expect(skeleton.locator('.player-overlay[inert]').get_by_text('00:00 / --:--')).to_be_visible()
@@ -282,8 +288,22 @@ def test_split_recordings_sidebar_resume_accent_and_fullscreen(local_site, width
         pw.expect(page.locator('#sync-dialog-title')).to_have_count(0)
         fill = stage.locator('.player-timeline-track > div')
         assert fill.evaluate('e => getComputedStyle(e).backgroundColor') == 'rgb(244, 63, 94)'
-        pw.expect(card.get_by_role('progressbar')).to_be_attached()
-        assert card.get_by_role('progressbar').locator('div').evaluate('e => getComputedStyle(e).backgroundColor') == 'rgb(244, 63, 94)'
+        progress = card.get_by_role('progressbar')
+        pw.expect(progress).to_be_attached()
+        assert progress.locator('div').evaluate('e => getComputedStyle(e).backgroundColor') == 'rgb(244, 63, 94)'
+        preview_bounds = thumbnail.bounding_box()
+        assert progress.bounding_box()['y'] >= preview_bounds['y'] + preview_bounds['height'] + 4
+
+        details = dialog.get_by_role('region', name=episode['title'])
+        heading = details.get_by_role('heading', name=episode['title'])
+        stage_bounds = stage.bounding_box()
+        assert heading.bounding_box()['y'] >= stage_bounds['y'] + stage_bounds['height']
+        for value in ('Media Team', 'Room 12', '30. Sep 2026, 16:13', '1. Oct 2026, 09:00' if language == 'en' else '1. Okt 2026, 09:00'):
+            pw.expect(details.get_by_text(value, exact=True)).to_be_attached()
+        notes = details.get_by_text('Course recording notes')
+        notes.scroll_into_view_if_needed()
+        pw.expect(notes).to_be_in_viewport()
+        page.screenshot(path=f'.pytest_cache/podcast-details-{width}-{height}-{language}-{scheme}.png', animations='disabled')
 
         dialog.get_by_role('button', name=tr('recordings.hide_sidebar')).click()
         pw.expect(sidebar).to_be_hidden()
@@ -318,6 +338,79 @@ def test_split_recordings_sidebar_resume_accent_and_fullscreen(local_site, width
         pw.expect(dialog).to_be_visible()
         dialog.get_by_role('button', name=tr('recordings.split_view')).click()
         pw.expect(stage).to_be_visible()
+        browser.close()
+
+
+@pytest.mark.parametrize('language,width,height', [('de', 320, 740), ('en', 1280, 900)])
+def test_unavailable_recording_series_uses_course_link_title(local_site, language, width, height):
+    pw = pytest.importorskip('playwright.sync_api')
+    tr = json.loads((ROOT / 'locales' / f'{language}.json').read_text(encoding='utf-8')).__getitem__
+    cached = dict(ref_id='60', title='Terms of Service', episodes=[], total_episodes=0,
+                  recorded_count=0, scheduled_count=0, pages_available=[])
+
+    def respond(route):
+        if urlparse(route.request.url).path == '/api/podcasts/60':
+            route.fulfill(json=dict(cached, unavailable=True, title=''))
+        else:
+            player_api(route)
+
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(headless=True, channel=os.environ.get('BETTERILIAS_BROWSER_CHANNEL'))
+        page = browser.new_page(viewport=dict(width=width, height=height))
+        page.add_init_script(f"localStorage.setItem('betterilias_language', '{language}');"
+                             f"localStorage.setItem('ilias_podcast_cache_60', {json.dumps(json.dumps(cached))});")
+        page.route('**/api/**', respond)
+        page.goto(local_site + '/?course=42')
+        page.get_by_text('Lecture recordings', exact=True).click()
+        dialog = page.get_by_role('dialog', name='Lecture recordings', exact=True)
+        pw.expect(dialog.get_by_role('status')).to_contain_text(tr('recordings.unavailable'))
+        pw.expect(dialog.get_by_text(tr('recordings.unavailable_hint'))).to_be_visible()
+        pw.expect(dialog.get_by_role('heading', name='Terms of Service')).to_have_count(0)
+        assert_no_overflow(page)
+        dialog.get_by_role('button', name=tr('Schliessen'), exact=True).click()
+        pw.expect(dialog).to_have_count(0)
+        browser.close()
+
+
+def test_recording_completes_at_98_percent_watched(local_site):
+    pw = pytest.importorskip('playwright.sync_api')
+    storage_key = 'betterilias_video_progress_local_60_episode-one'
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(headless=True, channel=os.environ.get('BETTERILIAS_BROWSER_CHANNEL'))
+        page = browser.new_page()
+        page.add_init_script("localStorage.setItem('betterilias_language','en')")
+        page.route('**/api/**', player_api)
+        page.route('**/media/**', media_route)
+        page.goto(local_site + '/?course=42')
+        page.get_by_text('Lecture recordings', exact=True).click()
+        card = page.locator('[data-recording-id="episode-one"]')
+        card.get_by_role('button').click()
+        stage = page.locator('[data-player-layout]')
+        page.wait_for_function("document.querySelector('[data-stream=audio]')?.readyState >= 3")
+        stage.get_by_role('button', name='Play', exact=True).click()
+        page.wait_for_function("document.querySelector('[data-stream=audio]').currentTime > .3")
+        stage.get_by_role('button', name='Pause', exact=True).click()
+
+        audio = stage.locator('[data-stream=audio]')
+        def set_watched_fraction(fraction):
+            audio.evaluate('''(video, fraction) => {
+                // Two overlapping ranges exercise merging, without needing a real-time 98% wait.
+                Object.defineProperty(video, 'played', {configurable:true, value:{length:2,
+                    start: index => index ? video.duration * .4 : 0,
+                    end: index => video.duration * (index ? fraction : .6),
+                }});
+                video.dispatchEvent(new Event('timeupdate'));
+            }''', fraction)
+
+        set_watched_fraction(.979)
+        assert not page.evaluate('key => JSON.parse(localStorage.getItem(key)).completed', storage_key)
+        set_watched_fraction(.98)
+        pw.expect(card.get_by_role('progressbar', name='Watched completely')).to_have_attribute('aria-valuenow', '100')
+        assert not audio.evaluate('video => video.ended')
+        saved = page.evaluate('key => JSON.parse(localStorage.getItem(key))', storage_key)
+        assert saved['completed'] and saved['position'] == 0
+        assert len(saved['watched']) == 1
+        assert saved['watched'][0][1] / saved['duration'] == pytest.approx(.98)
         browser.close()
 
 
@@ -818,9 +911,10 @@ def test_player_resume_volume_and_taller_geometry(local_site,width,height):
         page.wait_for_function("document.querySelector('[data-stream=audio]').ended")
         page.keyboard.press('Escape')
         saved=page.evaluate("JSON.parse(localStorage.getItem('betterilias_video_progress_another-video-viewer_60_episode-one'))")
-        assert saved['completed'] and saved['position']==0
+        assert not saved['completed'] and saved['position'] > 11
+        assert sum(end - start for start, end in saved['watched']) < 1
         open_player()
-        assert dialog.locator('[data-stream=audio]').evaluate('v=>v.currentTime')<.1
+        assert dialog.locator('[data-stream=audio]').evaluate('v=>v.currentTime') > 11
         assert_no_overflow(page)
         dialog.evaluate('e=>e.scrollTop=0')
         stage.hover(position=dict(x=20,y=70))

@@ -1,7 +1,7 @@
 import { useConnectionRetry } from '../lib/connection';
 import { ErrorNotice } from './ErrorNotice';
 import { getLocale, t, useLanguage } from '../lib/i18n';
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   Play,
   Calendar,
@@ -27,7 +27,7 @@ import {
   writeLastPodcast, writePodcastView, writeRecordingSort,
 } from '../lib/playerPreferences';
 import { sortRecordings } from '../lib/recordingSort';
-import { readVideoProgress } from '../lib/videoProgress';
+import { readVideoProgress, watchedFraction } from '../lib/videoProgress';
 import { CUSTOMIZATION_CHANGED_EVENT, CUSTOMIZATIONS_SYNCED_EVENT } from '../lib/syncEvents';
 import { DialogShell } from './ui/DialogShell';
 import { IconButton } from './ui/Button';
@@ -46,15 +46,40 @@ function podcastCardDetails(episode: PodcastEpisode, courseTitle: string) {
   const valid = Number.isFinite(date.getTime());
   const regular = Boolean(scheduled && valid && episode.status === 'available');
   const title = regular ? t('recordings.lecture', { course: courseTitle || scheduled?.[1] || episode.title }) : episode.title;
-  if (!valid) return { title, date: episode.date };
+  return { title, date: formatPodcastDate(date, scheduled ? 'UTC' : 'Europe/Zurich') || episode.date };
+}
 
+function formatPodcastDate(date: Date, timeZone = 'Europe/Zurich'): string | undefined {
+  if (!Number.isFinite(date.getTime())) return undefined;
   const formatter = new Intl.DateTimeFormat(getLocale(), {
-    timeZone: scheduled ? 'UTC' : 'Europe/Zurich',
+    timeZone,
     day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   });
   const parts = Object.fromEntries(formatter.formatToParts(date).map(({ type, value }) => [type, value]));
   const month = parts.month.replace(/\.$/, '').replace(/^Sept$/, 'Sep');
-  return { title, date: `${parts.day}. ${month} ${parts.year}, ${parts.hour}:${parts.minute}` };
+  return `${parts.day}. ${month} ${parts.year}, ${parts.hour}:${parts.minute}`;
+}
+
+function PodcastDetails({ episode, headingId }: { episode: PodcastEpisode; headingId?: string }) {
+  const fields = ([
+    ['recordings.presenter', episode.presenter],
+    ['recordings.uploader', episode.uploader],
+    ['recordings.recorded_date', episode.date || formatPodcastDate(new Date(episode.recorded_at || ''))],
+    ['recordings.upload_date', episode.uploaded_date || formatPodcastDate(new Date(episode.uploaded_at || ''))],
+    ['recordings.location', episode.location],
+  ] as const).filter(([, value]) => value?.trim());
+
+  return <div className="mt-3 space-y-3 break-words rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+    {headingId ? <h3 id={headingId} className="text-base font-semibold leading-snug">{episode.title}</h3>
+      : <p className="text-base font-semibold leading-snug">{episode.title}</p>}
+    {fields.length > 0 && <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-x-4 gap-y-3 text-sm">
+      {fields.map(([label, value]) => <div key={label}>
+        <dt className="text-xs font-medium text-slate-600 dark:text-slate-400">{t(label)}</dt>
+        <dd className="mt-0.5">{value}</dd>
+      </div>)}
+    </dl>}
+    {episode.description && <p className="whitespace-pre-line text-sm text-slate-700 dark:text-slate-300">{episode.description}</p>}
+  </div>;
 }
 
 export const PodcastModal: React.FC<PodcastModalProps> = ({
@@ -66,6 +91,7 @@ export const PodcastModal: React.FC<PodcastModalProps> = ({
 }) => {
   useLanguage();
   const playerHeadingId = useId();
+  const playerPane = useRef<HTMLElement>(null);
   const sidebarId = useId();
   const dateHintId = useId();
   const [scope] = useState(() => cache.getSessionId());
@@ -91,7 +117,8 @@ export const PodcastModal: React.FC<PodcastModalProps> = ({
 
   const fetchPodcasts = async () => {
     // 1. Check cache for 0ms instant display
-    const cached = cache.getCachedPodcasts(refId);
+    const stored = cache.getCachedPodcasts(refId);
+    const cached = stored?.episodes && (stored.episodes.length || !/^(terms of service|nutzungsbedingungen)$/i.test(stored.title?.trim())) ? stored : null;
     if (cached) {
       setSeries(cached);
       setLoading(false);
@@ -158,10 +185,10 @@ export const PodcastModal: React.FC<PodcastModalProps> = ({
 
   const episodes = series?.episodes || [];
   const selected = episodes.find(ep => ep.id === selectedId && ep.status === 'available' && ep.stream_url);
-  const selectedDetails = selected && podcastCardDetails(selected, courseTitle);
+  useEffect(() => { if (playerPane.current) playerPane.current.scrollTop = 0; }, [selected?.id, split]);
   const rememberPlayback = (id: string, playbackScope: string | null) => {
     writeLastPodcast(playbackScope, refId, id);
-    setSelectedId(id);
+    if (!split) setSelectedId(id);
   };
   const filteredEpisodes = sortRecordings(episodes.filter((ep) => {
     if (filter === 'available' && ep.status !== 'available') return false;
@@ -287,159 +314,158 @@ export const PodcastModal: React.FC<PodcastModalProps> = ({
               const isRecorded = ep.status === 'available';
               const playable = Boolean(isRecorded && ep.stream_url);
               const card = split ? podcastCardDetails(ep, courseTitle) : null;
+              const isSelected = split && selected?.id === ep.id;
               const progress = ep.stream_url ? readVideoProgress(ep.stream_url, scope) : null;
-              const hasProgress = Boolean(progress && (progress.completed || (progress.duration && progress.duration > 0 && progress.position > 0)));
-              const progressPercent = progress?.completed
-                ? 100
-                : (progress && progress.duration && progress.duration > 0)
-                  ? Math.min(100, Math.max(0, Math.round((progress.position / progress.duration) * 100)))
-                  : 0;
+              const fraction = progress ? watchedFraction(progress.watched, progress.duration) : 0;
+              const progressPercent = progress?.completed ? 100 : Math.floor(fraction * 100);
 
               return (
-                <div
+                <article
                   key={ep.id}
                   data-recording-id={ep.id}
-                  className={`group relative flex gap-3 rounded-xl border bg-white p-3 shadow-2xs transition dark:bg-slate-900 ${
-                    split ? 'items-start' : 'flex-col justify-between sm:flex-row sm:items-center'
-                  } ${selected?.id === ep.id && split ? 'ring-1 ring-[var(--accent)]' : ''} ${
+                  className={`group relative rounded-xl border bg-white p-3 shadow-2xs transition dark:bg-slate-900 ${
+                    split ? 'podcast-recording-card' : ''
+                  } ${isSelected ? 'ring-2 ring-[var(--accent)]' : ''} ${
                     isRecorded
                       ? 'border-slate-200 dark:border-slate-800 hover:border-sky-300 dark:hover:border-sky-700'
                       : 'border-slate-200/80 dark:border-slate-800/80 bg-slate-50/40 dark:bg-slate-900/40 opacity-80 hover:opacity-100'
                   }`}
                 >
-                  {/* Left: Thumbnail preview with play button & progress bar */}
-                  <div className={`relative aspect-video shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-800 dark:border-slate-700 ${split ? 'w-20' : 'w-full sm:w-44 md:w-48'}`}>
-                    {ep.preview_image ? (
-                      <img
-                        src={ep.preview_image}
-                        alt=""
-                        loading="lazy"
-                        className="w-full h-full object-cover transition group-hover:scale-105"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-slate-800 to-slate-900 text-slate-500">
-                        <Radio className="h-8 w-8 opacity-40" />
+                  <div className={split ? 'podcast-recording-card-content' : 'flex flex-col gap-3 sm:flex-row sm:items-center'}>
+                    <div className={`min-w-0 shrink-0 ${split ? '' : 'w-full sm:w-44 md:w-48'}`}>
+                      <div className="podcast-thumbnail relative aspect-video overflow-hidden rounded-lg border border-slate-200 bg-slate-800 dark:border-slate-700">
+                        {ep.preview_image ? (
+                          <img
+                            src={ep.preview_image}
+                            alt=""
+                            loading="lazy"
+                            className="w-full h-full object-cover transition group-hover:scale-105"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-slate-800 to-slate-900 text-slate-500">
+                            <Radio className="h-8 w-8 opacity-40" />
+                          </div>
+                        )}
+
+                        {split && progress?.completed && <CheckCircle2 aria-hidden="true" className="absolute right-1 top-1 size-4 rounded-full bg-slate-900 text-white" />}
+
+                        {isSelected ? null : playable && split ? (
+                          <span aria-hidden="true" className="pointer-events-none absolute inset-0 grid place-items-center bg-black/30 group-hover:bg-black/45">
+                            <span className="grid size-8 place-items-center rounded-full bg-[var(--accent)] text-white shadow-sm">
+                              <Play className="podcast-card-play-icon ml-0.5 size-4 fill-current" />
+                            </span>
+                          </span>
+                        ) : playable ? (
+                          <button
+                            type="button"
+                            onClick={() => setListEpisode(ep)}
+                            aria-label={t('recordings.play')}
+                            title={t('recordings.play')}
+                            className="absolute inset-0 flex items-center justify-center bg-black/30 group-hover:bg-black/45 focus-visible:bg-black/50 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                          >
+                            <span
+                              style={{ backgroundColor: 'var(--accent, #0AACA5)' }}
+                              className="flex h-11 w-11 items-center justify-center rounded-full text-white shadow-lg transform group-hover:scale-110 group-active:scale-95 transition"
+                            >
+                              <Play className="h-5 w-5 fill-white translate-x-0.5" />
+                            </span>
+                          </button>
+                        ) : (
+                          <div className="absolute inset-0 flex items-center justify-center bg-black/40">
+                            <span className="rounded-md bg-black/60 px-2 py-1 text-[10px] font-semibold text-white/90">
+                              {t("Wird aufgezeichnet")}
+                            </span>
+                          </div>
+                        )}
+
                       </div>
-                    )}
-
-                    {split && progress?.completed && <CheckCircle2 aria-hidden="true" className="absolute right-1 top-1 size-4 rounded-full bg-slate-900 text-white" />}
-
-                    {playable && split ? (
-                      <span aria-hidden="true" className="pointer-events-none absolute inset-0 grid place-items-center bg-black/30 group-hover:bg-black/45">
-                        <span className="grid size-8 place-items-center rounded-full bg-[var(--accent)] text-white shadow-sm">
-                          <Play className="ml-0.5 size-4 fill-current" />
-                        </span>
-                      </span>
-                    ) : playable ? (
-                      <button
-                        type="button"
-                        onClick={() => setListEpisode(ep)}
-                        aria-label={t('recordings.play')}
-                        title={t('recordings.play')}
-                        className="absolute inset-0 flex items-center justify-center bg-black/30 group-hover:bg-black/45 focus-visible:bg-black/50 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
-                      >
-                        <span
-                          style={{ backgroundColor: 'var(--accent, #0AACA5)' }}
-                          className="flex h-11 w-11 items-center justify-center rounded-full text-white shadow-lg transform group-hover:scale-110 group-active:scale-95 transition"
-                        >
-                          <Play className="h-5 w-5 fill-white translate-x-0.5" />
-                        </span>
-                      </button>
-                    ) : (
-                      <div className="absolute inset-0 flex items-center justify-center bg-black/40">
-                        <span className="rounded-md bg-black/60 px-2 py-1 text-[10px] font-semibold text-white/90">
-                          {t("Wird aufgezeichnet")}
-                        </span>
-                      </div>
-                    )}
-
-                    {/* Progress bar overlay at bottom of preview */}
-                    {isRecorded && hasProgress && (
-                      <div
-                        role="progressbar"
-                        aria-valuenow={progressPercent}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-label={progress?.completed ? t('recordings.watched') : t('recordings.progress', { percent: progressPercent })}
-                        className="absolute bottom-0 inset-x-0 h-1.5 bg-black/60 overflow-hidden"
-                      >
+                      {isRecorded && (fraction > 0 || progress?.completed) && (
                         <div
-                          className="h-full bg-[var(--accent)] transition-[width] duration-200 motion-reduce:transition-none"
-                          style={{ width: `${progressPercent}%` }}
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  {card ? (
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <h3 className="break-words text-sm font-bold leading-snug">{card.title}</h3>
-                      {ep.presenter && <p className="flex flex-wrap gap-x-2 text-xs text-slate-600 dark:text-slate-300">
-                        {ep.presenter.split(/\s*[,;\n]\s*/).filter(Boolean).map((name, index) => (
-                          <span key={index} className="max-w-full break-words">{name}</span>
-                        ))}
-                      </p>}
-                      {card.date && <p className="text-xs tabular-nums text-slate-600 dark:text-slate-400">{card.date}</p>}
-                      {playable && <button type="button"
-                        aria-label={t('recordings.play_named', { title: [card.title, card.date].filter(Boolean).join(', ') })}
-                        aria-current={selected?.id === ep.id || undefined}
-                        onClick={() => setSelectedId(ep.id)}
-                        className="absolute inset-0 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]" />}
-                    </div>
-                  ) : (
-                  <div className="min-w-0 space-y-1.5 flex-1">
-                    <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug">
-                      {ep.title}
-                    </h4>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      {isRecorded ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                          <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-                          {t("Aufnahme bereit")}
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
-                          <Clock className="h-3 w-3 text-slate-400" />
-                          {t("Zukünftiger Termin")}
-                        </span>
-                      )}
-
-                      {ep.date && (
-                        <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                          <Calendar className="h-3 w-3 text-slate-400" />
-                          {ep.date}
-                        </span>
-                      )}
-                      {ep.uploaded_date && <span className="text-[11px] text-slate-500 dark:text-slate-400">{t('recordings.uploaded', { date: ep.uploaded_date })}</span>}
-                      {isRecorded && hasProgress && (
-                        <span
-                          style={{ color: progress?.completed ? undefined : 'var(--accent, #0AACA5)' }}
-                          className={`text-[11px] font-medium flex items-center gap-1 ${progress?.completed ? 'text-emerald-600 dark:text-emerald-400' : ''}`}
+                          role="progressbar"
+                          aria-valuenow={progressPercent}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-label={progress?.completed ? t('recordings.watched') : t('recordings.progress', { percent: progressPercent })}
+                          className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"
                         >
-                          {progress?.completed ? t('recordings.watched') : t('recordings.progress', { percent: progressPercent })}
-                        </span>
+                          <div
+                            className="h-full bg-[var(--accent)] transition-[width] duration-200 motion-reduce:transition-none"
+                            style={{ width: `${progressPercent}%` }}
+                          />
+                        </div>
                       )}
                     </div>
 
-                    {(ep.presenter || ep.location) && (
-                      <div className="flex items-center gap-4 text-[11px] text-slate-500 dark:text-slate-400 flex-wrap">
-                        {ep.presenter && (
-                          <span className="flex items-center gap-1">
-                            <User className="h-3 w-3 text-slate-400" />
-                            {ep.presenter}
+                    {card ? (
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <h3 className="break-words text-sm font-bold leading-snug">{card.title}</h3>
+                        {ep.presenter && <p className="flex flex-wrap gap-x-2 text-xs text-slate-600 dark:text-slate-300">
+                          {ep.presenter.split(/\s*[,;\n]\s*/).filter(Boolean).map((name, index) => (
+                            <span key={index} className="max-w-full break-words">{name}</span>
+                          ))}
+                        </p>}
+                        {card.date && <p className="text-xs tabular-nums text-slate-600 dark:text-slate-400">{card.date}</p>}
+                        {playable && <button type="button"
+                          aria-label={t('recordings.play_named', { title: [card.title, card.date].filter(Boolean).join(', ') })}
+                          aria-current={isSelected || undefined}
+                          onClick={() => setSelectedId(ep.id)}
+                          className="absolute inset-0 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]" />}
+                      </div>
+                    ) : (
+                      <div className="min-w-0 space-y-1.5 flex-1">
+                        <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                          {ep.title}
+                        </h4>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {isRecorded ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                              <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                              {t("Aufnahme bereit")}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                              <Clock className="h-3 w-3 text-slate-400" />
+                              {t("Zukünftiger Termin")}
+                            </span>
+                        )}
+
+                        {ep.date && (
+                          <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                            <Calendar className="h-3 w-3 text-slate-400" />
+                            {ep.date}
                           </span>
                         )}
-                        {ep.location && (
-                          <span className="flex items-center gap-1">
-                            <MapPin className="h-3 w-3 text-slate-400" />
-                            {ep.location}
+                        {ep.uploaded_date && <span className="text-[11px] text-slate-500 dark:text-slate-400">{t('recordings.uploaded', { date: ep.uploaded_date })}</span>}
+                        {isRecorded && (fraction > 0 || progress?.completed) && (
+                          <span
+                            style={{ color: progress?.completed ? undefined : 'var(--accent, #0AACA5)' }}
+                            className={`text-[11px] font-medium flex items-center gap-1 ${progress?.completed ? 'text-emerald-600 dark:text-emerald-400' : ''}`}
+                          >
+                            {progress?.completed ? t('recordings.watched') : t('recordings.progress', { percent: progressPercent })}
                           </span>
                         )}
                       </div>
+
+                      {(ep.presenter || ep.location) && (
+                        <div className="flex items-center gap-4 text-[11px] text-slate-500 dark:text-slate-400 flex-wrap">
+                          {ep.presenter && (
+                            <span className="flex items-center gap-1">
+                              <User className="h-3 w-3 text-slate-400" />
+                              {ep.presenter}
+                            </span>
+                          )}
+                          {ep.location && (
+                            <span className="flex items-center gap-1">
+                              <MapPin className="h-3 w-3 text-slate-400" />
+                              {ep.location}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
                     )}
                   </div>
-                  )}
-                </div>
+                </article>
               );
             })}
         </div>
@@ -449,9 +475,9 @@ export const PodcastModal: React.FC<PodcastModalProps> = ({
 
   return (
     <DialogShell title={series?.title || title} onRequestClose={onClose} dismissOnBackdrop size="large"
-      className={`podcast-series-dialog ${split ? 'podcast-series-split' : 'podcast-series-list'}`}
+      className={`podcast-series-dialog ${split && !series?.unavailable ? 'podcast-series-split' : 'podcast-series-list'}`}
       bodyClassName="podcast-series-body !p-0"
-      headerActions={<div className="flex shrink-0 items-center gap-1">
+      headerActions={!series?.unavailable && <div className="flex shrink-0 items-center gap-1">
         {split && <IconButton variant="ghost" label={t(sidebarOpen ? 'recordings.hide_sidebar' : 'recordings.show_sidebar')}
           aria-expanded={sidebarOpen} aria-controls={sidebarId} onClick={() => setSidebarOpen(open => !open)}>
           {sidebarOpen ? <PanelLeftClose size={20} aria-hidden="true" /> : <PanelLeftOpen size={20} aria-hidden="true" />}
@@ -460,23 +486,29 @@ export const PodcastModal: React.FC<PodcastModalProps> = ({
           {split ? <List size={20} aria-hidden="true" /> : <Columns2 size={20} aria-hidden="true" />}
         </IconButton>
       </div>}>
-      {sidebar}
-      {split && <section aria-labelledby={playerHeadingId} className="podcast-player-pane">
-        <h3 id={playerHeadingId} className="mb-2 truncate text-sm font-semibold" title={selectedDetails?.title}>
-          {selectedDetails?.title || t('recordings.player')}
-        </h3>
+      {series?.unavailable ? (
+        <div role="status" className="podcast-sidebar flex-1 space-y-1 p-5 text-sm text-slate-600 dark:text-slate-300">
+          <p className="font-semibold text-slate-900 dark:text-slate-100">{t('recordings.unavailable')}</p>
+          <p>{t('recordings.unavailable_hint')}</p>
+        </div>
+      ) : sidebar}
+      {split && !series?.unavailable && <section ref={playerPane} aria-labelledby={playerHeadingId} tabIndex={selected ? 0 : undefined} className="podcast-player-pane focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]">
         {selected?.stream_url ? (
-          <PodcastPlayer key={selected.id} url={selected.stream_url} title={selected.title}
-            onPlaybackStarted={playbackScope => rememberPlayback(selected.id, playbackScope)} />
+          <>
+            <PodcastPlayer key={selected.id} url={selected.stream_url} title={selected.title}
+              onPlaybackStarted={playbackScope => rememberPlayback(selected.id, playbackScope)} />
+            <PodcastDetails episode={selected} headingId={playerHeadingId} />
+          </>
         ) : (
           <div className="player-stage grid place-content-center justify-items-center gap-3 bg-slate-100 p-4 text-center dark:bg-slate-950">
             <Play aria-hidden="true" className="size-8 text-slate-500 dark:text-slate-400" />
-            <p className="text-sm font-semibold">{t('recordings.no_selection')}</p>
+            <h3 id={playerHeadingId} className="text-sm font-semibold">{t('recordings.no_selection')}</h3>
           </div>
         )}
       </section>}
       {!split && listEpisode?.stream_url && (
         <PodcastPlayer key={listEpisode.id} url={listEpisode.stream_url} title={listEpisode.title}
+          details={<PodcastDetails episode={listEpisode} />}
           onClose={() => setListEpisode(null)} onPlaybackStarted={playbackScope => rememberPlayback(listEpisode.id, playbackScope)} />
       )}
     </DialogShell>

@@ -6,7 +6,7 @@ import { api } from '../lib/api';
 import { t, useLanguage } from '../lib/i18n';
 import { VideoStreamInfo } from '../types';
 import { cache } from '../lib/cache';
-import { readVideoProgress, writeVideoProgress } from '../lib/videoProgress';
+import { mergeWatchedRanges, readVideoProgress, watchedFraction, WATCHED_THRESHOLD, writeVideoProgress } from '../lib/videoProgress';
 import { PlayerPreferences, preferredRendition, readPlayerPreferences, writePlayerPreferences } from '../lib/playerPreferences';
 
 const timestamp = (time: number) => {
@@ -88,9 +88,9 @@ function PlayerSkeleton() {
   </div>;
 }
 
-type PodcastPlayerProps = { url: string; title: string; onClose?: () => void; onPlaybackStarted?: (scope: string | null) => void };
+type PodcastPlayerProps = { url: string; title: string; details?: React.ReactNode; onClose?: () => void; onPlaybackStarted?: (scope: string | null) => void };
 
-export function PodcastPlayer({ url, title, onClose, onPlaybackStarted }: PodcastPlayerProps) {
+export function PodcastPlayer({ url, title, details, onClose, onPlaybackStarted }: PodcastPlayerProps) {
   useLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const [data, setData] = useState<VideoStreamInfo | null>(null);
@@ -130,7 +130,7 @@ export function PodcastPlayer({ url, title, onClose, onPlaybackStarted }: Podcas
       <h2 className="min-w-0 break-words text-base font-bold sm:text-lg" title={data?.title || title}>{data?.title || title}</h2>
       <button type="button" aria-label={t('Schliessen')} onClick={onClose} className={`${buttonStyle} w-11 shrink-0 !px-0`}><X className="h-5 w-5" /></button>
     </div>
-    <div className="podcast-player-body space-y-4 p-3 sm:p-5">{content}</div>
+    <div className="podcast-player-body space-y-4 p-3 sm:p-5">{content}{details}</div>
   </dialog>;
 }
 
@@ -196,17 +196,24 @@ function SynchronizedPlayer({ data, sourceUrl, inline, onPlaybackStarted, onRetr
   const lastSaved = useRef(0);
   const lastStartedAt = useRef(savedProgress?.lastStartedAt || null);
   const completed = useRef(savedProgress?.completed || false);
+  const watched = useRef(savedProgress?.watched || []);
   const speed = useRef(savedPreferences.rate);
   const loudness = useRef(savedPreferences.volume);
   const controller = useRef<{ toggle: () => void; seek: (value: number) => void } | null>(null);
   const audioUrl = audioStream.renditions[audioQuality].url;
   const slidesUrl = slidesStream?.renditions[slidesQuality].url;
   const revealControls = () => { activity.current = Date.now(); setControlsVisible(true); };
-  const saveProgress = (force = false) => {
-    if (!metadataReady.current || !progressChanged.current || (!force && Date.now() - lastSaved.current < 5000)) return;
+  const saveProgress = (force = false, master = audio.current) => {
+    if (!metadataReady.current || !progressChanged.current) return;
+    const wasCompleted = completed.current;
+    if (!wasCompleted) {
+      watched.current = mergeWatchedRanges(watched.current, master?.played);
+      completed.current = watchedFraction(watched.current, knownDuration.current) >= WATCHED_THRESHOLD;
+    }
+    if (!force && wasCompleted === completed.current && Date.now() - lastSaved.current < 5000) return;
     lastSaved.current = Date.now();
-    writeVideoProgress(sourceUrl, progressScope, { position: position.current, duration: knownDuration.current,
-      updatedAt: lastSaved.current, lastStartedAt: lastStartedAt.current, completed: completed.current });
+    writeVideoProgress(sourceUrl, progressScope, { position: completed.current ? 0 : position.current, duration: knownDuration.current,
+      updatedAt: lastSaved.current, lastStartedAt: lastStartedAt.current, completed: completed.current, watched: watched.current });
   };
 
   useEffect(() => {
@@ -419,7 +426,6 @@ function SynchronizedPlayer({ data, sourceUrl, inline, onPlaybackStarted, onRetr
     const seek = (value: number) => {
       progressChanged.current = true;
       position.current = Math.max(0, value);
-      completed.current = false;
       pause();
       for (const video of videos) if (video.readyState >= 1) video.currentTime = position.current;
       setTime(position.current);
@@ -428,7 +434,7 @@ function SynchronizedPlayer({ data, sourceUrl, inline, onPlaybackStarted, onRetr
     controller.current = {
       toggle: () => {
         wanted.current = !wanted.current; setError(null);
-        if (wanted.current) { progressChanged.current = true; completed.current = false; lastStartedAt.current = Date.now(); saveProgress(true); void resume(); }
+        if (wanted.current) { progressChanged.current = true; lastStartedAt.current = Date.now(); saveProgress(true); void resume(); }
         else { if (metadataReady.current && !master.seeking) position.current = master.currentTime; pause(); setBuffering(false); saveProgress(true); }
       },
       seek,
@@ -455,17 +461,17 @@ function SynchronizedPlayer({ data, sourceUrl, inline, onPlaybackStarted, onRetr
     });
     listen(master, 'timeupdate', () => {
       if (!metadataReady.current || master.seeking) return;
-      position.current = completed.current ? 0 : master.currentTime; setTime(master.currentTime);
+      position.current = master.currentTime; setTime(master.currentTime);
       saveProgress();
       if (follower && follower.readyState >= 1 && Math.abs(follower.currentTime - master.currentTime) > 0.3) follower.currentTime = master.currentTime;
     });
-    listen(master, 'ended', () => { wanted.current = false; pause(); setBuffering(false); completed.current = true; position.current = 0; saveProgress(true); });
+    listen(master, 'ended', () => { wanted.current = false; pause(); setBuffering(false); });
     master.muted = mutedRef.current; master.volume = loudness.current; master.src = audioUrl;
     if (follower && slidesUrl) { follower.muted = true; follower.src = slidesUrl; }
     videos.forEach(video => video.load());
     return () => {
-      if (metadataReady.current && !master.seeking && !completed.current) position.current = master.currentTime;
-      saveProgress(true); metadataReady.current = false;
+      if (metadataReady.current && !master.seeking) position.current = master.currentTime;
+      saveProgress(true, master); metadataReady.current = false;
       active = false; controller.current = null; removers.forEach(remove => remove());
       videos.forEach(video => { video.pause(); video.removeAttribute('src'); video.load(); });
     };
