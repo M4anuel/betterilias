@@ -1,4 +1,4 @@
-"""Settings stay below their trigger as QR content grows; Chromium emulation."""
+"""Settings stay below their trigger; the phone QR grows inside Profile & Security. Chromium emulation."""
 import json
 import os
 from urllib.parse import urlparse
@@ -55,36 +55,40 @@ def test_settings_anchor_qr_growth_rotation_and_retired_identifier(local_site, w
             return menu['y']
 
         top = check_desktop_anchor() if width >= 768 else None
-        panel.get_by_role('button', name=tr('QR-Code anzeigen'), exact=True).click()
-        pw.expect(panel.get_by_role('img', name=tr('QR-Code zum Verbinden mit BetterIlias'), exact=True)).to_be_visible()
+        logout = panel.get_by_role('button', name=tr('Abmelden'), exact=True)
+        logout.scroll_into_view_if_needed()
+        pw.expect(logout).to_be_in_viewport()
         if top is not None:
             assert abs(check_desktop_anchor() - top) <= 1
-        address = panel.get_by_label(tr('BetterIlias-Adresse für das Handy'), exact=True)
-        address.fill('https://review.example/app')
-        panel.get_by_role('button', name=tr('Abmelden'), exact=True).scroll_into_view_if_needed()
-        pw.expect(panel.get_by_role('button', name=tr('Abmelden'), exact=True)).to_be_in_viewport()
-        assert panel.evaluate('e => e.scrollHeight > e.clientHeight')
-        if width >= 768:
-            check_desktop_anchor()
         else:
             pw.expect(panel.locator('.settings-sheet-gear')).to_be_in_viewport()
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        page.screenshot(path=str(artifacts / f'menu-{width}-{height}-{language}-{scheme}.png'))
+
+        # The phone QR moved to Profile & Security; it grows inside that dialog.
+        panel.get_by_role('button', name=tr('profile.menu_title')).click()
+        pw.expect(panel).to_have_count(0)
+        profile = page.get_by_role('dialog', name=tr('profile.title'))
+        profile.get_by_role('button', name=tr('QR-Code anzeigen'), exact=True).click()
+        pw.expect(profile.get_by_role('img', name=tr('QR-Code zum Verbinden mit BetterIlias'), exact=True)).to_be_visible()
+        address = profile.get_by_label(tr('BetterIlias-Adresse für das Handy'), exact=True)
+        address.fill('https://review.example/app')
+        device_logout = profile.get_by_role('button', name=tr('profile.logout_device'), exact=True)
+        device_logout.scroll_into_view_if_needed()
+        pw.expect(device_logout).to_be_in_viewport()
+        box = profile.bounding_box()
+        assert box['y'] >= 0 and box['y'] + box['height'] <= height + 1
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.screenshot(path=str(artifacts / f'expanded-{width}-{height}-{language}-{scheme}.png'))
         target = dict(width=390,height=740) if width >= 768 else dict(width=1280,height=520)
         page.set_viewport_size(target)
         pw.expect(address).to_have_value('https://review.example/app')
-        panel.evaluate('e => e.scrollTop = 0')
-        if target['width'] >= 768:
-            page.wait_for_function("""() => {
-              const panel = document.querySelector('.settings-panel');
-              const trigger = document.querySelector('[data-settings-trigger]');
-              return panel?.open && !panel.matches(':modal') && panel.getBoundingClientRect().top >= trigger.getBoundingClientRect().bottom;
-            }""")
-            check_desktop_anchor()
-            trigger.click()
-        else:
-            panel.locator('.settings-sheet-gear').click()
-        pw.expect(panel).to_have_count(0)
+        page.wait_for_function("""() => {
+          const r = document.querySelector('dialog[open]').getBoundingClientRect();
+          return r.top >= 0 && r.bottom <= innerHeight + 1 && r.right <= innerWidth + 1;
+        }""")
+        page.keyboard.press('Escape')
+        pw.expect(profile).to_have_count(0)
         assert not any('x-betterilias-browser-id' in item for item in headers)
         assert not errors
         browser.close()

@@ -69,7 +69,8 @@ def test_desktop_qr_transfers_session_to_mobile_without_extension():
             desktop.add_init_script("localStorage.setItem('betterilias_session_id', " + json.dumps(key) + ")")
             desktop.goto(base + '/?semester=HS2026')
             desktop.get_by_role('button', name='Design & Einstellungen', exact=True).click()
-            desktop.get_by_role('button', name='QR-Code anzeigen', exact=True).click()
+            desktop.locator('.settings-panel').get_by_role('button', name='Profil & Sicherheit').click()
+            desktop.get_by_role('dialog', name='Profil & Sicherheit').get_by_role('button', name='QR-Code anzeigen', exact=True).click()
             field = desktop.get_by_label('BetterIlias-Adresse für das Handy', exact=True)
             qr = desktop.get_by_role('img', name='QR-Code zum Verbinden mit BetterIlias', exact=True)
             playwright.expect(field).to_have_attribute('aria-invalid', 'true')
@@ -91,7 +92,7 @@ def test_desktop_qr_transfers_session_to_mobile_without_extension():
             desktop.get_by_role('button', name='Verbindungslink kopieren', exact=True).click()
             assert desktop.evaluate('window.copiedMobileLink') == share_url
             assert desktop.evaluate("localStorage.getItem('betterilias_mobile_app_address')") == phone_base + '/'
-            desktop.get_by_role('button', name='Design & Einstellungen', exact=True).click()
+            desktop.keyboard.press('Escape')
             playwright.expect(qr).to_have_count(0)
 
             mobile = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, locale='de-CH')
@@ -125,7 +126,9 @@ def test_desktop_qr_transfers_session_to_mobile_without_extension():
             assert phone.evaluate("localStorage.getItem('unrelated-preference')") == 'keep'
             phone.reload()
             playwright.expect(phone.get_by_role('status', name='ILIAS-Sitzung aktiv', exact=True)).to_be_visible()
-            protected = [r for r in mobile_requests if urlparse(r.url).path.startswith('/api/') and urlparse(r.url).path != '/api/auth/claim']
+            # Public feature availability is requested without a credential.
+            public = {'/api/auth/claim', '/api/unisport/availability'}
+            protected = [r for r in mobile_requests if urlparse(r.url).path.startswith('/api/') and urlparse(r.url).path not in public]
             assert protected and all(r.headers.get('x-session-id') == key for r in protected)
             assert all(key not in r.url and key not in r.headers.get('referer', '') for r in mobile_requests)
             assert not any('/courses/99/' in r.url for r in mobile_requests)

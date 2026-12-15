@@ -230,7 +230,9 @@ def test_connection_panel_resizes_without_losing_address(local_site, language, s
         page.route('**/api/**', respond)
         page.goto(local_site)
         page.get_by_role('button', name=tr['Design & Einstellungen'], exact=True).click()
-        page.get_by_role('button', name=tr['QR-Code anzeigen'], exact=True).click()
+        # The phone connection lives in the Profile & Security dialog.
+        page.locator('.settings-panel').get_by_role('button', name=tr['profile.menu_title']).click()
+        page.get_by_role('dialog', name=tr['profile.title']).get_by_role('button', name=tr['QR-Code anzeigen'], exact=True).click()
         field = page.get_by_label(tr['BetterIlias-Adresse für das Handy'], exact=True)
         field.fill('https://betterilias.test/')
         panel = page.locator('dialog[open]')
@@ -250,8 +252,10 @@ def test_connection_panel_resizes_without_losing_address(local_site, language, s
             assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
             page.screenshot(path=str(artifacts / f'{language}-{scheme}-{width}-{height}.png'))
         # Removing manual login leaves extension instructions as the sole login UI.
-        panel.get_by_text(tr['Browser-Erweiterung'], exact=True).click()
-        pw.expect(page.get_by_role('heading', name=tr['BetterIlias Companion'], exact=True)).to_be_visible()
+        page.keyboard.press('Escape')
+        page.get_by_role('button', name=tr['Design & Einstellungen'], exact=True).click()
+        page.locator('.settings-panel').get_by_text(tr['Browser-Erweiterung'], exact=True).click()
+        pw.expect(page.get_by_role('dialog').get_by_role('heading', name=tr['BetterIlias Companion'], exact=True)).to_be_visible()
         assert page.locator('.app-overlay').filter(has=page.get_by_role('heading', name=tr['BetterIlias Companion'], exact=True)).locator('input').count() == 0
         assert 'PHPSESSID' not in page.locator('body').inner_text()
         assert errors == []
@@ -315,7 +319,7 @@ def test_extension_checking_invalid_recovery_and_unavailable(local_site, directo
         page.locator('#sync-btn').click()
         pw.expect(badge).to_have_class('status-badge badge-success')
         pw.expect(login).to_be_hidden()
-        page.wait_for_function("badge.text==='' && badge.color?.join(',')==='10,172,165,255'")
+        page.wait_for_function("badge.text==='' && badge.color?.join(',')==='22,163,74,255'")
         mode[0]='error'
         page.locator('#sync-btn').click()
         pw.expect(badge).to_have_class('status-badge badge-warning')
