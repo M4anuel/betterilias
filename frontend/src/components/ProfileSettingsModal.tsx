@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { KeyRound, LogOut, Plus, QrCode, RefreshCw, ShieldAlert, ShieldCheck, Trash2, User } from 'lucide-react';
+import { KeyRound, LogOut, Plus, PlugZap, QrCode, RefreshCw, ShieldAlert, ShieldCheck, Trash2, User } from 'lucide-react';
+import type { AccountState } from '../lib/accountState';
 import { DialogShell } from './ui/DialogShell';
 import { MobileSessionShare } from './MobileSessionShare';
 import { DiagnosticSettings } from './DiagnosticSettings';
@@ -9,6 +10,7 @@ import {
   getUnibeConnection,
   isPasskeySupported,
   listPasskeys,
+  loginWithPasskey,
   PasskeyItem,
   registerPasskey,
   switchUnibeAffiliation,
@@ -19,16 +21,22 @@ interface ProfileSettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   isAuthenticated: boolean;
+  account: AccountState;
   userName?: string | null;
   onLogout: (revokeSwitch: boolean) => Promise<void> | void;
+  onRenew: () => Promise<boolean>;
+  onConnect?: () => void;
 }
 
 export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
   isOpen,
   onClose,
   isAuthenticated,
+  account,
   userName,
   onLogout,
+  onRenew,
+  onConnect,
 }) => {
   const language = useLanguage();
   const [passkeys, setPasskeys] = useState<PasskeyItem[]>([]);
@@ -44,17 +52,22 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
   const [affiliationBusy, setAffiliationBusy] = useState(false);
   const [affiliationMessage, setAffiliationMessage] = useState<{ text: string; error?: boolean } | null>(null);
 
+  const [signInBusy, setSignInBusy] = useState<'passkey' | 'renew' | null>(null);
+  const [signInMessage, setSignInMessage] = useState<string | null>(null);
+
   const supported = isPasskeySupported();
+  const unibeLogin = account === 'full' || account === 'identity';
+  const signedIn = unibeLogin || account === 'ilias';
 
   const loadPasskeys = useCallback(async () => {
     if (!isAuthenticated) {
       setPasskeys([]);
-      setUnibeConn(null);
+      setUnibeConn(unibeLogin ? await getUnibeConnection().catch(() => null) : null);
       return;
     }
     setLoadingPasskeys(true);
     try {
-      const [items, conn] = await Promise.all([listPasskeys(), getUnibeConnection()]);
+      const [items, conn] = await Promise.all([listPasskeys(), unibeLogin ? getUnibeConnection() : Promise.resolve(null)]);
       setPasskeys(items);
       setUnibeConn(conn);
       if (conn?.affiliation) setSelectedAffiliation(conn.affiliation);
@@ -67,7 +80,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
     } finally {
       setLoadingPasskeys(false);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, unibeLogin]);
 
   useEffect(() => {
     if (isOpen) {
@@ -75,9 +88,24 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
       setAffiliationMessage(null);
       setConfirmDeleteId(null);
       setConfirmRevoke(false);
+      setSignInMessage(null);
       void loadPasskeys();
     }
   }, [isOpen, loadPasskeys]);
+
+  const handleSignIn = async (kind: 'passkey' | 'renew') => {
+    if (signInBusy) return;
+    setSignInBusy(kind);
+    setSignInMessage(null);
+    try {
+      if (kind === 'passkey') await loginWithPasskey();
+      else if (!await onRenew()) setSignInMessage(t('account.identity.renew_failed'));
+    } catch (err) {
+      setSignInMessage(err instanceof Error ? err.message : t('passkeys.login_failed'));
+    } finally {
+      setSignInBusy(null);
+    }
+  };
 
   const handleAffiliationApply = async () => {
     if (affiliationBusy || !unibeConn?.scope || !selectedAffiliation) return;
@@ -180,13 +208,57 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
             </div>
             <div className="min-w-0">
               <h3 id="profile-account-heading" className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                {isAuthenticated ? (userName || t('Angemeldet')) : t('Nicht angemeldet')}
+                {signedIn ? (userName || unibeConn?.user_name || t('Angemeldet')) : t('Nicht angemeldet')}
               </h3>
               <p className="text-xs text-slate-600 dark:text-slate-400">
-                {isAuthenticated ? t('profile.connected_hint') : t('profile.disconnected_hint')}
+                {t(`account.${account === 'checking' ? 'signed_out' : account}.profile_hint`)}
               </p>
             </div>
           </div>
+
+          <dl className="grid gap-2 border-t border-slate-200/80 pt-3 text-xs dark:border-slate-700/80" data-account-state={account}>
+            <div className="flex min-h-6 items-center justify-between gap-3">
+              <dt className="font-semibold text-slate-700 dark:text-slate-300">{t('account.ilias_label')}</dt>
+              <dd><StatusPill tone={isAuthenticated ? 'ok' : unibeLogin ? 'warn' : 'off'}>
+                {t(isAuthenticated ? 'account.ilias_connected' : unibeLogin ? 'account.ilias_expired' : 'account.ilias_disconnected')}
+              </StatusPill></dd>
+            </div>
+            <div className="flex min-h-6 items-center justify-between gap-3">
+              <dt className="font-semibold text-slate-700 dark:text-slate-300">{t('account.unibe_label')}</dt>
+              <dd><StatusPill tone={unibeLogin ? 'ok' : 'off'}>
+                {t(unibeLogin ? 'account.unibe_active' : 'account.unibe_inactive')}
+              </StatusPill></dd>
+            </div>
+          </dl>
+
+          {(account === 'identity' || account === 'signed_out') && (
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              {account === 'identity' && (
+                <button type="button" disabled={Boolean(signInBusy)} onClick={() => void handleSignIn('renew')}
+                  className="min-h-11 w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0AACA5] px-4 py-2 text-xs font-bold text-white hover:bg-[#099891] disabled:opacity-60 transition cursor-pointer">
+                  <RefreshCw className={`h-4 w-4 ${signInBusy === 'renew' ? 'animate-spin motion-reduce:animate-none' : ''}`} aria-hidden="true" />
+                  <span>{t(signInBusy === 'renew' ? 'account.renewing' : 'account.renew')}</span>
+                </button>
+              )}
+              {supported && (account === 'signed_out' || signInMessage) && (
+                <button type="button" disabled={Boolean(signInBusy)} onClick={() => void handleSignIn('passkey')}
+                  className={`min-h-11 w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer disabled:opacity-60 ${account === 'signed_out'
+                    ? 'bg-[#0AACA5] text-white hover:bg-[#099891]'
+                    : 'border border-slate-200 bg-white text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800'}`}>
+                  <KeyRound className="h-4 w-4" aria-hidden="true" />
+                  <span>{t(signInBusy === 'passkey' ? 'passkeys.signing_in' : 'passkeys.sign_in')}</span>
+                </button>
+              )}
+              {account === 'signed_out' && onConnect && (
+                <button type="button" onClick={onConnect}
+                  className="min-h-11 w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 transition cursor-pointer dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800">
+                  <PlugZap className="h-4 w-4 text-[#0AACA5]" aria-hidden="true" />
+                  <span>{t('connection.connect')}</span>
+                </button>
+              )}
+            </div>
+          )}
+          {signInMessage && <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">{signInMessage}</p>}
 
           {unibeConn?.phase === 'connected' && Array.isArray(unibeConn.affiliations) && unibeConn.affiliations.length > 0 && (
             <div className="border-t border-slate-200/80 pt-3 dark:border-slate-700/80 space-y-2">
@@ -257,7 +329,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
             </p>
           ) : !isAuthenticated ? (
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {t('passkeys.sign_in_required')}
+              {t(account === 'identity' ? 'account.identity.passkeys_hint' : 'passkeys.sign_in_required')}
             </p>
           ) : (
             <>
@@ -392,7 +464,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
         </div>
 
         {/* 5. Sign Out & SWITCH Token Revocation */}
-        {isAuthenticated && (
+        {signedIn && (
           <section aria-labelledby="profile-security-heading" className="rounded-2xl border border-red-200/80 bg-red-50/30 p-4 dark:border-red-900/40 dark:bg-red-950/15 space-y-3">
             <div className="flex items-center gap-2">
               <ShieldAlert className="h-4 w-4 text-red-500 shrink-0" aria-hidden="true" />
@@ -454,3 +526,15 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
     </DialogShell>
   );
 };
+
+function StatusPill({ tone, children }: { tone: 'ok' | 'warn' | 'off'; children: React.ReactNode }) {
+  const styles = {
+    ok: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300',
+    warn: 'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300',
+    off: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+  }[tone];
+  const dot = { ok: 'bg-emerald-500', warn: 'bg-amber-500', off: 'bg-slate-400' }[tone];
+  return <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-semibold ${styles}`}>
+    <span className={`h-1.5 w-1.5 rounded-full ${dot}`} aria-hidden="true" />{children}
+  </span>;
+}

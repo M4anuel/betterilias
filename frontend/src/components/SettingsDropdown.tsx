@@ -34,6 +34,8 @@ interface SettingsDropdownProps {
   onGearClick?: () => void;
   onLogout?: () => void;
   isAuthenticated: boolean;
+  /** ILIAS or UniBE login is active, so signing out is meaningful. */
+  signedIn?: boolean;
   userName?: string | null;
   onOpenExtensionInfo: () => void;
   onOpenProfileSettings: () => void;
@@ -49,6 +51,7 @@ export const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
   onGearClick = onClose,
   onLogout,
   isAuthenticated,
+  signedIn = isAuthenticated,
   userName,
   onOpenExtensionInfo,
   onOpenProfileSettings,
@@ -562,7 +565,7 @@ export const SettingsDropdown: React.FC<SettingsDropdownProps> = ({
         </div>
 
         {/* 5. Logout Action */}
-        {isAuthenticated && onLogout && (
+        {signedIn && onLogout && (
           <div className="border-t border-slate-100 pt-2 dark:border-slate-800">
             <button
               type="button"

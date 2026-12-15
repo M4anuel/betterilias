@@ -107,6 +107,14 @@ async function trySilentUnibeIliasRenewal(): Promise<boolean> {
 
   return renewalInFlight;
 }
+
+/** User-requested ILIAS renewal through the active UniBE login. */
+export async function renewIliasSession(): Promise<boolean> {
+  if (!renewalInFlight) lastRenewalFailureAt = 0;
+  const renewed = await trySilentUnibeIliasRenewal();
+  if (renewed) window.dispatchEvent(new Event('betterilias-ilias-renewed'));
+  return renewed;
+}
 document.addEventListener('BETTERILIAS_LOGGED_OUT', () => {
   cache.invalidateSessionRequests();cache.clearSessionContent();
   clearUnisportPrivate();

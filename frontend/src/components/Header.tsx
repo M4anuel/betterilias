@@ -1,13 +1,15 @@
 import { retryConnection, useConnectionIssue } from '../lib/connection';
 import { t, useLanguage } from '../lib/i18n';
 import React, { useRef, useState } from 'react';
-import { Menu, AlertCircle } from 'lucide-react';
+import { Menu, AlertCircle, RefreshCw } from 'lucide-react';
+import type { AccountState } from '../lib/accountState';
 import { AuthStatus } from '../types';
 import { SettingsGear } from './SettingsGear';
 import { SettingsDropdown } from './SettingsDropdown';
 
 interface HeaderProps {
   authStatus: AuthStatus | null;
+  account: AccountState;
   onHomeClick: () => void;
   onToggleSidebar: () => void;
   isSidebarCollapsed: boolean;
@@ -20,6 +22,7 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({
   authStatus,
+  account,
   onHomeClick,
   onToggleSidebar,
   isSidebarCollapsed,
@@ -102,6 +105,14 @@ export const Header: React.FC<HeaderProps> = ({
               </span>
             </button>
           </div>
+        ) : account === 'identity' && !connectionIssue ? (
+          // Signed in with UniBE (Passkey), but the ILIAS session needs renewal.
+          <button type="button" onClick={onOpenProfileSettings} data-account-state="identity"
+            aria-label={t('account.identity.header')} title={t('account.identity.header')}
+            className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-full px-3 text-xs font-semibold text-amber-800 hover:bg-amber-50 focus-visible:outline-2 focus-visible:outline-amber-500 dark:text-amber-300 dark:hover:bg-amber-950/40 cursor-pointer">
+            <RefreshCw aria-hidden="true" className="h-4 w-4 shrink-0" />
+            <span className="hidden sm:inline">{t('account.identity.header')}</span>
+          </button>
         ) : (
           <button type="button" onClick={connectionIssue ? () => { void retryConnection(); } : onOpenExtensionInfo}
             aria-label={t(connectionIssue ? `connection.${connectionIssue}.title` : authStatus === null ? 'Prüfe Status...' : 'connection.connect')}
@@ -137,6 +148,7 @@ export const Header: React.FC<HeaderProps> = ({
           onClose={() => setIsSettingsOpen(false)}
           onLogout={onLogout}
           isAuthenticated={Boolean(authStatus?.authenticated)}
+          signedIn={account === 'full' || account === 'ilias' || account === 'identity'}
           userName={authStatus?.user_name}
           onOpenExtensionInfo={onOpenExtensionInfo}
           onOpenProfileSettings={onOpenProfileSettings}

@@ -98,6 +98,11 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
   affiliations. Add waitlist, availability alerts or further session dates when
   the provider exposes a reliable source for them.
 
+- [x] Distinguish ILIAS and UniBE/Passkey sign-ins across the app (1.20.9):
+  renewal notice when only the UniBE login is active, signed-out notice without
+  error cards, content reload after sign-in, working device logout, and dialogs
+  that recover their height after iOS system sheets.
+
 - [x] Fix Chrome native callback form interception, automatically select and
   connect `unibe.ch` affiliations in the background on login completion, and
   preserve session/identity continuity across organisation switches on the same

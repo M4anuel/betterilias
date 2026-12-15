@@ -36,7 +36,8 @@ import {
   SemesterScreenResponse,
   MembershipAction,
 } from './types';
-import { api } from './lib/api';
+import { api, renewIliasSession } from './lib/api';
+import { accountState, refreshUnibeLogin, useUnibeLogin } from './lib/accountState';
 import { cache, MATERIALS_CACHE_PREFIX } from './lib/cache';
 import { customizationSync, CUSTOMIZATIONS_SYNCED_EVENT } from './lib/customizationSync';
 import { CourseAssignmentTarget, upsertCourseTreeContainer } from './lib/courseTree';
@@ -1014,7 +1015,8 @@ export const App: React.FC = () => {
       setAuthStatus((previous) => ({
         ...previous,
         authenticated,
-        cookies_present: authenticated || Boolean(previous?.cookies_present) || Boolean(cache.getSessionId()),
+        cookies_present: authenticated || (localStorage.getItem('betterilias_logout_paused') !== '1' &&
+          (Boolean(previous?.cookies_present) || Boolean(cache.getSessionId()))),
         user_name: authenticated ? previous?.user_name : undefined,
       }));
     };
@@ -1160,12 +1162,54 @@ export const App: React.FC = () => {
   };
 
   useEffect(() => {
-    const onPasskeyLogin = () => {
+    const onSignedIn = () => {
       void checkAuth();
     };
-    window.addEventListener('betterilias-passkey-logged-in', onPasskeyLogin);
-    return () => window.removeEventListener('betterilias-passkey-logged-in', onPasskeyLogin);
+    window.addEventListener('betterilias-passkey-logged-in', onSignedIn);
+    window.addEventListener('betterilias-ilias-renewed', onSignedIn);
+    return () => {
+      window.removeEventListener('betterilias-passkey-logged-in', onSignedIn);
+      window.removeEventListener('betterilias-ilias-renewed', onSignedIn);
+    };
   }, [checkAuth]);
+
+  // Logged-out content must not remain visible on a shared device until reload.
+  useEffect(() => {
+    const clearContent = () => {
+      ++semesterRequestSeq.current;
+      ++materialsRequestSeq.current;
+      setSemesterData(null);
+      setMaterialsData(null);
+      setSemesterError(null);
+      setLoadMaterialsError(null);
+      setPinnedPodcast(null);
+    };
+    window.addEventListener('betterilias-logged-out', clearContent);
+    return () => window.removeEventListener('betterilias-logged-out', clearContent);
+  }, []);
+
+  // Reload course content whenever ILIAS becomes available (Passkey sign-in,
+  // UniBE renewal or extension sync), so the signed-out state does not linger.
+  const previousAuthenticated = useRef<boolean | undefined>(undefined);
+  const semesterErrorRef = useRef(semesterError);
+  semesterErrorRef.current = semesterError;
+  useEffect(() => {
+    const now = authStatus?.authenticated;
+    const before = previousAuthenticated.current;
+    previousAuthenticated.current = now;
+    if (now !== true || before === true || (before !== false && !semesterErrorRef.current)) return;
+    const { semester, courseId, containerId } = currentNavStateRef.current;
+    setSemesterError(null);
+    void loadSemesters(semester, true);
+    if (containerId) void loadCourseMaterials(containerId, containerId === courseId, true);
+  }, [authStatus?.authenticated, loadSemesters, loadCourseMaterials]);
+
+  // Confirm a stored UniBE login only while ILIAS is signed out.
+  useEffect(() => {
+    if (authStatus?.authenticated === false) void refreshUnibeLogin(true);
+  }, [authStatus?.authenticated]);
+  const unibeLogin = useUnibeLogin();
+  const account = accountState(authStatus, unibeLogin);
 
   useConnectionRetry(() => {
     void checkAuth();
@@ -1324,6 +1368,7 @@ export const App: React.FC = () => {
       {/* Top Header */}
       <Header
         authStatus={authStatus}
+        account={account}
         onHomeClick={handleNavigateHome}
         onOpenLanding={handleNavigateLanding}
         onToggleSidebar={handleToggleSidebar}
@@ -1399,7 +1444,7 @@ export const App: React.FC = () => {
             />
           ) : (
             <>
-            {semesterError && <div className="p-4"><ErrorNotice message={semesterError} onRetry={() => loadSemesters(selectedSemester, true)} /></div>}
+            {semesterError && authStatus?.authenticated !== false && <div className="p-4"><ErrorNotice message={semesterError} onRetry={() => loadSemesters(selectedSemester, true)} /></div>}
             <SemesterView
               semesterData={semesterData}
               selectedSemester={selectedSemester}
@@ -1414,7 +1459,7 @@ export const App: React.FC = () => {
           )}
           </WorkspaceWidth.Provider>
         </main>
-        {!isUnisportOpen && !isRequestsOpen && <ConnectionNotice auth={authStatus} landing={isLandingOpen} onConnect={() => setIsExtensionModalOpen(true)} />}
+        {!isUnisportOpen && !isRequestsOpen && <ConnectionNotice auth={authStatus} account={account} landing={isLandingOpen} onConnect={() => setIsExtensionModalOpen(true)} onRenew={renewIliasSession} />}
         </div>
       </div>
 
@@ -1468,8 +1513,11 @@ export const App: React.FC = () => {
         isOpen={isProfileModalOpen}
         onClose={() => setIsProfileModalOpen(false)}
         isAuthenticated={Boolean(authStatus?.authenticated)}
+        account={account}
         userName={authStatus?.user_name}
         onLogout={handleLogout}
+        onRenew={renewIliasSession}
+        onConnect={() => { setIsProfileModalOpen(false); setIsExtensionModalOpen(true); }}
       />
 
       {/* VS Code-style Bottom-Right Change Notification */}
