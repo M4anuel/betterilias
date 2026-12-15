@@ -81,7 +81,7 @@ async def disconnect(owner: Owner, revoke: bool = False):
         revoked = await auth.revoke(owner)
         unisport.private_lists.drop(owner=owner)
         return {'disconnected': True, 'switch_revoked': revoked}
-    return unisport.disconnect(owner)
+    return await unisport.disconnect(owner)
 
 
 @router.put('/affiliation')

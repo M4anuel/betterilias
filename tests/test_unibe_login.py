@@ -83,3 +83,13 @@ def test_affiliation_draft_is_bound_to_displayed_account_generation(monkeypatch)
         assert rejected.status_code==400 and calls==[]
         accepted=client.put('/api/auth/unibe/affiliation',headers={**headers,'X-Unisport-Scope':auth.digest(state+':'+data['subject'])},json={'affiliation':'member@unibe.ch'})
         assert accepted.status_code==200 and calls==[True]
+
+
+def test_shared_login_disconnect_removes_connection_without_unisport_navigation():
+    # Device logout after a Passkey sign-in disconnects the shared UniBE login
+    # even when UniSport navigation is disabled.
+    owner,_,_,headers=connection()
+    with TestClient(app) as client:
+        response=client.delete('/api/auth/unibe/connection',headers=headers)
+    assert response.status_code==200 and response.json()=={'disconnected':True}
+    assert auth._raw_record(owner) is None
