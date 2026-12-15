@@ -3,6 +3,7 @@ import type { ComponentPropsWithoutRef, ReactNode, Ref } from 'react';
 import { X } from 'lucide-react';
 import { t, useLanguage } from '../../lib/i18n';
 import { IconButton } from './Button';
+import { updateVisibleViewport } from '../../lib/useMobileViewport';
 
 type Props = Omit<ComponentPropsWithoutRef<'dialog'>, 'open' | 'title' | 'onCancel' | 'onClose'> & {
   open?: boolean; title: ReactNode; titleId?: string; description?: ReactNode;
@@ -26,7 +27,11 @@ export function DialogShell({ open = true, title, titleId, description, headerMe
   useImperativeHandle(ref, () => dialog.current!, []);
   useLayoutEffect(() => {
     const element = dialog.current!;
-    if (open && !element.open) element.showModal();
+    if (open && !element.open) {
+      // Measure now: a stale keyboard/system-sheet height would squeeze the dialog.
+      updateVisibleViewport();
+      element.showModal();
+    }
     else if (!open && element.open) element.close();
     // Close before React removes the node so native focus restoration still runs.
     return () => { if (element.open) element.close(); };
@@ -60,7 +65,7 @@ export function DialogShell({ open = true, title, titleId, description, headerMe
       {headerActions}
       {!hideCloseButton && <IconButton variant="ghost" label={closeLabel || t('Schliessen')} disabled={closeDisabled} onClick={onRequestClose}><X size={20} aria-hidden="true" /></IconButton>}
     </header>
-    <div className={`min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 ${bodyClassName}`}>{children}</div>
+    <div className={`min-h-0 min-w-0 flex-auto overflow-y-auto overscroll-contain p-4 sm:p-5 ${bodyClassName}`}>{children}</div>
     {footer && <footer className="shrink-0 border-t border-slate-200 p-4 dark:border-slate-700">{footer}</footer>}
   </dialog>;
 }
