@@ -1,0 +1,1080 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		287A30F530D38AEB00376F38 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 287A30F430D38AEB00376F38 /* AppDelegate.swift */; };
+		287A30F730D38AEB00376F38 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 287A30F630D38AEB00376F38 /* SceneDelegate.swift */; };
+		287A30FA30D38AEB00376F38 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 287A30F830D38AEB00376F38 /* LaunchScreen.storyboard */; };
+		287A30FD30D38AEB00376F38 /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 287A30FB30D38AEB00376F38 /* Main.storyboard */; };
+		287A310630D38AEB00376F38 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 287A310530D38AEB00376F38 /* AppDelegate.swift */; };
+		287A310930D38AEB00376F38 /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 287A310730D38AEB00376F38 /* Main.storyboard */; };
+		287A311130D38AEB00376F38 /* BetterIlias Companion Extension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 287A311030D38AEB00376F38 /* BetterIlias Companion Extension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		287A311B30D38AEB00376F38 /* BetterIlias Companion Extension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 287A311A30D38AEB00376F38 /* BetterIlias Companion Extension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		287A312130D38AEB00376F38 /* Main.html in Resources */ = {isa = PBXBuildFile; fileRef = 287A30E430D38AE800376F38 /* Main.html */; };
+		287A312230D38AEB00376F38 /* Main.html in Resources */ = {isa = PBXBuildFile; fileRef = 287A30E430D38AE800376F38 /* Main.html */; };
+		287A312330D38AEB00376F38 /* Icon.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A30E630D38AE800376F38 /* Icon.png */; };
+		287A312430D38AEB00376F38 /* Icon.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A30E630D38AE800376F38 /* Icon.png */; };
+		287A312530D38AEB00376F38 /* Style.css in Resources */ = {isa = PBXBuildFile; fileRef = 287A30E730D38AE800376F38 /* Style.css */; };
+		287A312630D38AEB00376F38 /* Style.css in Resources */ = {isa = PBXBuildFile; fileRef = 287A30E730D38AE800376F38 /* Style.css */; };
+		287A312730D38AEB00376F38 /* Script.js in Resources */ = {isa = PBXBuildFile; fileRef = 287A30E830D38AE900376F38 /* Script.js */; };
+		287A312830D38AEB00376F38 /* Script.js in Resources */ = {isa = PBXBuildFile; fileRef = 287A30E830D38AE900376F38 /* Script.js */; };
+		287A312930D38AEB00376F38 /* ViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 287A30E930D38AE900376F38 /* ViewController.swift */; };
+		287A312A30D38AEB00376F38 /* ViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 287A30E930D38AE900376F38 /* ViewController.swift */; };
+		287A312B30D38AEB00376F38 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 287A30EA30D38AEB00376F38 /* Assets.xcassets */; };
+		287A312C30D38AEB00376F38 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 287A30EA30D38AEB00376F38 /* Assets.xcassets */; };
+		287A312D30D38AEB00376F38 /* SafariWebExtensionHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 287A30EC30D38AEB00376F38 /* SafariWebExtensionHandler.swift */; };
+		287A312E30D38AEB00376F38 /* SafariWebExtensionHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 287A30EC30D38AEB00376F38 /* SafariWebExtensionHandler.swift */; };
+		287A315D30D38AEB00376F38 /* icon16.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A314030D38AEB00376F38 /* icon16.png */; };
+		287A315E30D38AEB00376F38 /* icon167.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A314130D38AEB00376F38 /* icon167.png */; };
+		287A315F30D38AEB00376F38 /* ilias.js in Resources */ = {isa = PBXBuildFile; fileRef = 287A314230D38AEB00376F38 /* ilias.js */; };
+		287A316030D38AEB00376F38 /* popup.js in Resources */ = {isa = PBXBuildFile; fileRef = 287A314330D38AEB00376F38 /* popup.js */; };
+		287A316130D38AEB00376F38 /* icon1024.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A314430D38AEB00376F38 /* icon1024.png */; };
+		287A316530D38AEB00376F38 /* popup.html in Resources */ = {isa = PBXBuildFile; fileRef = 287A314830D38AEB00376F38 /* popup.html */; };
+		287A316630D38AEB00376F38 /* icon48.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A314930D38AEB00376F38 /* icon48.png */; };
+		287A316730D38AEB00376F38 /* icon512.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A314A30D38AEB00376F38 /* icon512.png */; };
+		287A316930D38AEB00376F38 /* config.js in Resources */ = {isa = PBXBuildFile; fileRef = 287A314C30D38AEB00376F38 /* config.js */; };
+		287A316A30D38AEB00376F38 /* icon128.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A314D30D38AEB00376F38 /* icon128.png */; };
+		287A316B30D38AEB00376F38 /* icon64.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A314E30D38AEB00376F38 /* icon64.png */; };
+		287A316E30D38AEB00376F38 /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = 287A315130D38AEB00376F38 /* manifest.json */; };
+		287A316F30D38AEB00376F38 /* icon256.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A315230D38AEB00376F38 /* icon256.png */; };
+		287A317030D38AEB00376F38 /* icon120.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A315330D38AEB00376F38 /* icon120.png */; };
+		287A317130D38AEB00376F38 /* eduid.js in Resources */ = {isa = PBXBuildFile; fileRef = 287A315430D38AEB00376F38 /* eduid.js */; };
+		287A317230D38AEB00376F38 /* popup.css in Resources */ = {isa = PBXBuildFile; fileRef = 287A315530D38AEB00376F38 /* popup.css */; };
+		287A317330D38AEB00376F38 /* icon152.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A315630D38AEB00376F38 /* icon152.png */; };
+		287A317430D38AEB00376F38 /* _locales in Resources */ = {isa = PBXBuildFile; fileRef = 287A315730D38AEB00376F38 /* _locales */; };
+		287A317530D38AEB00376F38 /* service-worker.js in Resources */ = {isa = PBXBuildFile; fileRef = 287A315830D38AEB00376F38 /* service-worker.js */; };
+		287A317630D38AEB00376F38 /* content.js in Resources */ = {isa = PBXBuildFile; fileRef = 287A315930D38AEB00376F38 /* content.js */; };
+		287A317730D38AEB00376F38 /* i18n.js in Resources */ = {isa = PBXBuildFile; fileRef = 287A315A30D38AEB00376F38 /* i18n.js */; };
+		287A317830D38AEB00376F38 /* icon32.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A315B30D38AEB00376F38 /* icon32.png */; };
+		287A317930D38AEB00376F38 /* icon180.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A315C30D38AEB00376F38 /* icon180.png */; };
+		287A317A30D38AEB00376F38 /* icon16.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A314030D38AEB00376F38 /* icon16.png */; };
+		287A317B30D38AEB00376F38 /* icon167.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A314130D38AEB00376F38 /* icon167.png */; };
+		287A317C30D38AEB00376F38 /* ilias.js in Resources */ = {isa = PBXBuildFile; fileRef = 287A314230D38AEB00376F38 /* ilias.js */; };
+		287A317D30D38AEB00376F38 /* popup.js in Resources */ = {isa = PBXBuildFile; fileRef = 287A314330D38AEB00376F38 /* popup.js */; };
+		287A317E30D38AEB00376F38 /* icon1024.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A314430D38AEB00376F38 /* icon1024.png */; };
+		287A318230D38AEB00376F38 /* popup.html in Resources */ = {isa = PBXBuildFile; fileRef = 287A314830D38AEB00376F38 /* popup.html */; };
+		287A318330D38AEB00376F38 /* icon48.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A314930D38AEB00376F38 /* icon48.png */; };
+		287A318430D38AEB00376F38 /* icon512.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A314A30D38AEB00376F38 /* icon512.png */; };
+		287A318630D38AEB00376F38 /* config.js in Resources */ = {isa = PBXBuildFile; fileRef = 287A314C30D38AEB00376F38 /* config.js */; };
+		287A318730D38AEB00376F38 /* icon128.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A314D30D38AEB00376F38 /* icon128.png */; };
+		287A318830D38AEB00376F38 /* icon64.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A314E30D38AEB00376F38 /* icon64.png */; };
+		287A318B30D38AEB00376F38 /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = 287A315130D38AEB00376F38 /* manifest.json */; };
+		287A318C30D38AEB00376F38 /* icon256.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A315230D38AEB00376F38 /* icon256.png */; };
+		287A318D30D38AEB00376F38 /* icon120.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A315330D38AEB00376F38 /* icon120.png */; };
+		287A318E30D38AEB00376F38 /* eduid.js in Resources */ = {isa = PBXBuildFile; fileRef = 287A315430D38AEB00376F38 /* eduid.js */; };
+		287A318F30D38AEB00376F38 /* popup.css in Resources */ = {isa = PBXBuildFile; fileRef = 287A315530D38AEB00376F38 /* popup.css */; };
+		287A319030D38AEB00376F38 /* icon152.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A315630D38AEB00376F38 /* icon152.png */; };
+		287A319130D38AEB00376F38 /* _locales in Resources */ = {isa = PBXBuildFile; fileRef = 287A315730D38AEB00376F38 /* _locales */; };
+		287A319230D38AEB00376F38 /* service-worker.js in Resources */ = {isa = PBXBuildFile; fileRef = 287A315830D38AEB00376F38 /* service-worker.js */; };
+		287A319330D38AEB00376F38 /* content.js in Resources */ = {isa = PBXBuildFile; fileRef = 287A315930D38AEB00376F38 /* content.js */; };
+		287A319430D38AEB00376F38 /* i18n.js in Resources */ = {isa = PBXBuildFile; fileRef = 287A315A30D38AEB00376F38 /* i18n.js */; };
+		287A319530D38AEB00376F38 /* icon32.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A315B30D38AEB00376F38 /* icon32.png */; };
+		287A319630D38AEB00376F38 /* icon180.png in Resources */ = {isa = PBXBuildFile; fileRef = 287A315C30D38AEB00376F38 /* icon180.png */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		287A311230D38AEB00376F38 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 287A30DE30D38AE800376F38 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 287A310F30D38AEB00376F38;
+			remoteInfo = "BetterIlias Companion Extension (iOS)";
+		};
+		287A311C30D38AEB00376F38 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 287A30DE30D38AE800376F38 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 287A311930D38AEB00376F38;
+			remoteInfo = "BetterIlias Companion Extension (macOS)";
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		287A313430D38AEB00376F38 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				287A311130D38AEB00376F38 /* BetterIlias Companion Extension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		287A313B30D38AEB00376F38 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				287A311B30D38AEB00376F38 /* BetterIlias Companion Extension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		287A30E530D38AE800376F38 /* Base */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = Base; path = ../Base.lproj/Main.html; sourceTree = "<group>"; };
+		287A30E630D38AE800376F38 /* Icon.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = Icon.png; sourceTree = "<group>"; };
+		287A30E730D38AE800376F38 /* Style.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = Style.css; sourceTree = "<group>"; };
+		287A30E830D38AE900376F38 /* Script.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = Script.js; sourceTree = "<group>"; };
+		287A30E930D38AE900376F38 /* ViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewController.swift; sourceTree = "<group>"; };
+		287A30EA30D38AEB00376F38 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		287A30EC30D38AEB00376F38 /* SafariWebExtensionHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafariWebExtensionHandler.swift; sourceTree = "<group>"; };
+		287A30F130D38AEB00376F38 /* BetterIlias Companion.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "BetterIlias Companion.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		287A30F430D38AEB00376F38 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		287A30F630D38AEB00376F38 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
+		287A30F930D38AEB00376F38 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
+		287A30FC30D38AEB00376F38 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
+		287A30FE30D38AEB00376F38 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		287A310330D38AEB00376F38 /* BetterIlias Companion.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "BetterIlias Companion.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		287A310530D38AEB00376F38 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		287A310830D38AEB00376F38 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
+		287A310A30D38AEB00376F38 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		287A310B30D38AEB00376F38 /* BetterIlias Companion.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "BetterIlias Companion.entitlements"; sourceTree = "<group>"; };
+		287A311030D38AEB00376F38 /* BetterIlias Companion Extension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "BetterIlias Companion Extension.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
+		287A311530D38AEB00376F38 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		287A311A30D38AEB00376F38 /* BetterIlias Companion Extension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "BetterIlias Companion Extension.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
+		287A311F30D38AEB00376F38 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		287A312030D38AEB00376F38 /* BetterIlias Companion.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "BetterIlias Companion.entitlements"; sourceTree = "<group>"; };
+		287A314030D38AEB00376F38 /* icon16.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = icon16.png; path = ../../../extensions/safari/icon16.png; sourceTree = "<group>"; };
+		287A314130D38AEB00376F38 /* icon167.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = icon167.png; path = ../../../extensions/safari/icon167.png; sourceTree = "<group>"; };
+		287A314230D38AEB00376F38 /* ilias.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = ilias.js; path = ../../../extensions/safari/ilias.js; sourceTree = "<group>"; };
+		287A314330D38AEB00376F38 /* popup.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = popup.js; path = ../../../extensions/safari/popup.js; sourceTree = "<group>"; };
+		287A314430D38AEB00376F38 /* icon1024.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = icon1024.png; path = ../../../extensions/safari/icon1024.png; sourceTree = "<group>"; };
+		287A314530D38AEB00376F38 /* unibe.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = unibe.js; path = ../../../extensions/safari/unibe.js; sourceTree = "<group>"; };
+		287A314630D38AEB00376F38 /* core.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = core.js; path = ../../../extensions/safari/core.js; sourceTree = "<group>"; };
+		287A314730D38AEB00376F38 /* background.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = background.js; path = ../../../extensions/safari/background.js; sourceTree = "<group>"; };
+		287A314830D38AEB00376F38 /* popup.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = popup.html; path = ../../../extensions/safari/popup.html; sourceTree = "<group>"; };
+		287A314930D38AEB00376F38 /* icon48.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = icon48.png; path = ../../../extensions/safari/icon48.png; sourceTree = "<group>"; };
+		287A314A30D38AEB00376F38 /* icon512.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = icon512.png; path = ../../../extensions/safari/icon512.png; sourceTree = "<group>"; };
+		287A314B30D38AEB00376F38 /* icon.svg */ = {isa = PBXFileReference; lastKnownFileType = text; name = icon.svg; path = ../../../extensions/safari/icon.svg; sourceTree = "<group>"; };
+		287A314C30D38AEB00376F38 /* config.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = config.js; path = ../../../extensions/safari/config.js; sourceTree = "<group>"; };
+		287A314D30D38AEB00376F38 /* icon128.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = icon128.png; path = ../../../extensions/safari/icon128.png; sourceTree = "<group>"; };
+		287A314E30D38AEB00376F38 /* icon64.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = icon64.png; path = ../../../extensions/safari/icon64.png; sourceTree = "<group>"; };
+		287A314F30D38AEB00376F38 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = README.md; path = ../../../extensions/safari/README.md; sourceTree = "<group>"; };
+		287A315030D38AEB00376F38 /* logo.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = logo.png; path = ../../../extensions/safari/logo.png; sourceTree = "<group>"; };
+		287A315130D38AEB00376F38 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = manifest.json; path = ../../../extensions/safari/manifest.json; sourceTree = "<group>"; };
+		287A315230D38AEB00376F38 /* icon256.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = icon256.png; path = ../../../extensions/safari/icon256.png; sourceTree = "<group>"; };
+		287A315330D38AEB00376F38 /* icon120.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = icon120.png; path = ../../../extensions/safari/icon120.png; sourceTree = "<group>"; };
+		287A315430D38AEB00376F38 /* eduid.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = eduid.js; path = ../../../extensions/safari/eduid.js; sourceTree = "<group>"; };
+		287A315530D38AEB00376F38 /* popup.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; name = popup.css; path = ../../../extensions/safari/popup.css; sourceTree = "<group>"; };
+		287A315630D38AEB00376F38 /* icon152.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = icon152.png; path = ../../../extensions/safari/icon152.png; sourceTree = "<group>"; };
+		287A315730D38AEB00376F38 /* _locales */ = {isa = PBXFileReference; lastKnownFileType = folder; name = _locales; path = ../../../extensions/safari/_locales; sourceTree = "<group>"; };
+		287A315830D38AEB00376F38 /* service-worker.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = "service-worker.js"; path = "../../../extensions/safari/service-worker.js"; sourceTree = "<group>"; };
+		287A315930D38AEB00376F38 /* content.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = content.js; path = ../../../extensions/safari/content.js; sourceTree = "<group>"; };
+		287A315A30D38AEB00376F38 /* i18n.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = i18n.js; path = ../../../extensions/safari/i18n.js; sourceTree = "<group>"; };
+		287A315B30D38AEB00376F38 /* icon32.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = icon32.png; path = ../../../extensions/safari/icon32.png; sourceTree = "<group>"; };
+		287A315C30D38AEB00376F38 /* icon180.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = icon180.png; path = ../../../extensions/safari/icon180.png; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		287A30EE30D38AEB00376F38 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		287A310030D38AEB00376F38 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		287A310D30D38AEB00376F38 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		287A311730D38AEB00376F38 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		287A30DD30D38AE800376F38 = {
+			isa = PBXGroup;
+			children = (
+				287A30E230D38AE800376F38 /* Shared (App) */,
+				287A30EB30D38AEB00376F38 /* Shared (Extension) */,
+				287A30F330D38AEB00376F38 /* iOS (App) */,
+				287A310430D38AEB00376F38 /* macOS (App) */,
+				287A311430D38AEB00376F38 /* iOS (Extension) */,
+				287A311E30D38AEB00376F38 /* macOS (Extension) */,
+				287A30F230D38AEB00376F38 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		287A30E230D38AE800376F38 /* Shared (App) */ = {
+			isa = PBXGroup;
+			children = (
+				287A30E930D38AE900376F38 /* ViewController.swift */,
+				287A30EA30D38AEB00376F38 /* Assets.xcassets */,
+				287A30E330D38AE800376F38 /* Resources */,
+			);
+			path = "Shared (App)";
+			sourceTree = "<group>";
+		};
+		287A30E330D38AE800376F38 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				287A30E430D38AE800376F38 /* Main.html */,
+				287A30E630D38AE800376F38 /* Icon.png */,
+				287A30E730D38AE800376F38 /* Style.css */,
+				287A30E830D38AE900376F38 /* Script.js */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		287A30EB30D38AEB00376F38 /* Shared (Extension) */ = {
+			isa = PBXGroup;
+			children = (
+				287A313F30D38AEB00376F38 /* Resources */,
+				287A30EC30D38AEB00376F38 /* SafariWebExtensionHandler.swift */,
+			);
+			path = "Shared (Extension)";
+			sourceTree = "<group>";
+		};
+		287A30F230D38AEB00376F38 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				287A30F130D38AEB00376F38 /* BetterIlias Companion.app */,
+				287A310330D38AEB00376F38 /* BetterIlias Companion.app */,
+				287A311030D38AEB00376F38 /* BetterIlias Companion Extension.appex */,
+				287A311A30D38AEB00376F38 /* BetterIlias Companion Extension.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		287A30F330D38AEB00376F38 /* iOS (App) */ = {
+			isa = PBXGroup;
+			children = (
+				287A30F430D38AEB00376F38 /* AppDelegate.swift */,
+				287A30F630D38AEB00376F38 /* SceneDelegate.swift */,
+				287A30F830D38AEB00376F38 /* LaunchScreen.storyboard */,
+				287A30FB30D38AEB00376F38 /* Main.storyboard */,
+				287A30FE30D38AEB00376F38 /* Info.plist */,
+			);
+			path = "iOS (App)";
+			sourceTree = "<group>";
+		};
+		287A310430D38AEB00376F38 /* macOS (App) */ = {
+			isa = PBXGroup;
+			children = (
+				287A310530D38AEB00376F38 /* AppDelegate.swift */,
+				287A310730D38AEB00376F38 /* Main.storyboard */,
+				287A310A30D38AEB00376F38 /* Info.plist */,
+				287A310B30D38AEB00376F38 /* BetterIlias Companion.entitlements */,
+			);
+			path = "macOS (App)";
+			sourceTree = "<group>";
+		};
+		287A311430D38AEB00376F38 /* iOS (Extension) */ = {
+			isa = PBXGroup;
+			children = (
+				287A311530D38AEB00376F38 /* Info.plist */,
+			);
+			path = "iOS (Extension)";
+			sourceTree = "<group>";
+		};
+		287A311E30D38AEB00376F38 /* macOS (Extension) */ = {
+			isa = PBXGroup;
+			children = (
+				287A311F30D38AEB00376F38 /* Info.plist */,
+				287A312030D38AEB00376F38 /* BetterIlias Companion.entitlements */,
+			);
+			path = "macOS (Extension)";
+			sourceTree = "<group>";
+		};
+		287A313F30D38AEB00376F38 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				287A314030D38AEB00376F38 /* icon16.png */,
+				287A314130D38AEB00376F38 /* icon167.png */,
+				287A314230D38AEB00376F38 /* ilias.js */,
+				287A314330D38AEB00376F38 /* popup.js */,
+				287A314430D38AEB00376F38 /* icon1024.png */,
+				287A314530D38AEB00376F38 /* unibe.js */,
+				287A314630D38AEB00376F38 /* core.js */,
+				287A314730D38AEB00376F38 /* background.js */,
+				287A314830D38AEB00376F38 /* popup.html */,
+				287A314930D38AEB00376F38 /* icon48.png */,
+				287A314A30D38AEB00376F38 /* icon512.png */,
+				287A314B30D38AEB00376F38 /* icon.svg */,
+				287A314C30D38AEB00376F38 /* config.js */,
+				287A314D30D38AEB00376F38 /* icon128.png */,
+				287A314E30D38AEB00376F38 /* icon64.png */,
+				287A314F30D38AEB00376F38 /* README.md */,
+				287A315030D38AEB00376F38 /* logo.png */,
+				287A315130D38AEB00376F38 /* manifest.json */,
+				287A315230D38AEB00376F38 /* icon256.png */,
+				287A315330D38AEB00376F38 /* icon120.png */,
+				287A315430D38AEB00376F38 /* eduid.js */,
+				287A315530D38AEB00376F38 /* popup.css */,
+				287A315630D38AEB00376F38 /* icon152.png */,
+				287A315730D38AEB00376F38 /* _locales */,
+				287A315830D38AEB00376F38 /* service-worker.js */,
+				287A315930D38AEB00376F38 /* content.js */,
+				287A315A30D38AEB00376F38 /* i18n.js */,
+				287A315B30D38AEB00376F38 /* icon32.png */,
+				287A315C30D38AEB00376F38 /* icon180.png */,
+			);
+			name = Resources;
+			path = "Shared (Extension)";
+			sourceTree = SOURCE_ROOT;
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		287A30F030D38AEB00376F38 /* BetterIlias Companion (iOS) */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 287A313530D38AEB00376F38 /* Build configuration list for PBXNativeTarget "BetterIlias Companion (iOS)" */;
+			buildPhases = (
+				287A30ED30D38AEB00376F38 /* Sources */,
+				287A30EE30D38AEB00376F38 /* Frameworks */,
+				287A30EF30D38AEB00376F38 /* Resources */,
+				287A313430D38AEB00376F38 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				287A311330D38AEB00376F38 /* PBXTargetDependency */,
+			);
+			name = "BetterIlias Companion (iOS)";
+			productName = "BetterIlias Companion (iOS)";
+			productReference = 287A30F130D38AEB00376F38 /* BetterIlias Companion.app */;
+			productType = "com.apple.product-type.application";
+		};
+		287A310230D38AEB00376F38 /* BetterIlias Companion (macOS) */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 287A313C30D38AEB00376F38 /* Build configuration list for PBXNativeTarget "BetterIlias Companion (macOS)" */;
+			buildPhases = (
+				287A30FF30D38AEB00376F38 /* Sources */,
+				287A310030D38AEB00376F38 /* Frameworks */,
+				287A310130D38AEB00376F38 /* Resources */,
+				287A313B30D38AEB00376F38 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				287A311D30D38AEB00376F38 /* PBXTargetDependency */,
+			);
+			name = "BetterIlias Companion (macOS)";
+			productName = "BetterIlias Companion (macOS)";
+			productReference = 287A310330D38AEB00376F38 /* BetterIlias Companion.app */;
+			productType = "com.apple.product-type.application";
+		};
+		287A310F30D38AEB00376F38 /* BetterIlias Companion Extension (iOS) */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 287A313130D38AEB00376F38 /* Build configuration list for PBXNativeTarget "BetterIlias Companion Extension (iOS)" */;
+			buildPhases = (
+				287A310C30D38AEB00376F38 /* Sources */,
+				287A310D30D38AEB00376F38 /* Frameworks */,
+				287A310E30D38AEB00376F38 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "BetterIlias Companion Extension (iOS)";
+			productName = "BetterIlias Companion Extension (iOS)";
+			productReference = 287A311030D38AEB00376F38 /* BetterIlias Companion Extension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		287A311930D38AEB00376F38 /* BetterIlias Companion Extension (macOS) */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 287A313830D38AEB00376F38 /* Build configuration list for PBXNativeTarget "BetterIlias Companion Extension (macOS)" */;
+			buildPhases = (
+				287A311630D38AEB00376F38 /* Sources */,
+				287A311730D38AEB00376F38 /* Frameworks */,
+				287A311830D38AEB00376F38 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "BetterIlias Companion Extension (macOS)";
+			productName = "BetterIlias Companion Extension (macOS)";
+			productReference = 287A311A30D38AEB00376F38 /* BetterIlias Companion Extension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		287A30DE30D38AE800376F38 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1520;
+				LastUpgradeCheck = 1520;
+				TargetAttributes = {
+					287A30F030D38AEB00376F38 = {
+						CreatedOnToolsVersion = 15.2;
+					};
+					287A310230D38AEB00376F38 = {
+						CreatedOnToolsVersion = 15.2;
+					};
+					287A310F30D38AEB00376F38 = {
+						CreatedOnToolsVersion = 15.2;
+					};
+					287A311930D38AEB00376F38 = {
+						CreatedOnToolsVersion = 15.2;
+					};
+				};
+			};
+			buildConfigurationList = 287A30E130D38AE800376F38 /* Build configuration list for PBXProject "BetterIlias Companion" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 287A30DD30D38AE800376F38;
+			productRefGroup = 287A30F230D38AEB00376F38 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				287A30F030D38AEB00376F38 /* BetterIlias Companion (iOS) */,
+				287A310230D38AEB00376F38 /* BetterIlias Companion (macOS) */,
+				287A310F30D38AEB00376F38 /* BetterIlias Companion Extension (iOS) */,
+				287A311930D38AEB00376F38 /* BetterIlias Companion Extension (macOS) */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		287A30EF30D38AEB00376F38 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				287A312330D38AEB00376F38 /* Icon.png in Resources */,
+				287A30FA30D38AEB00376F38 /* LaunchScreen.storyboard in Resources */,
+				287A312130D38AEB00376F38 /* Main.html in Resources */,
+				287A312730D38AEB00376F38 /* Script.js in Resources */,
+				287A312B30D38AEB00376F38 /* Assets.xcassets in Resources */,
+				287A30FD30D38AEB00376F38 /* Main.storyboard in Resources */,
+				287A312530D38AEB00376F38 /* Style.css in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		287A310130D38AEB00376F38 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				287A312430D38AEB00376F38 /* Icon.png in Resources */,
+				287A312630D38AEB00376F38 /* Style.css in Resources */,
+				287A310930D38AEB00376F38 /* Main.storyboard in Resources */,
+				287A312830D38AEB00376F38 /* Script.js in Resources */,
+				287A312C30D38AEB00376F38 /* Assets.xcassets in Resources */,
+				287A312230D38AEB00376F38 /* Main.html in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		287A310E30D38AEB00376F38 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				287A318F30D38AEB00376F38 /* popup.css in Resources */,
+				287A319230D38AEB00376F38 /* service-worker.js in Resources */,
+				287A318E30D38AEB00376F38 /* eduid.js in Resources */,
+				287A319330D38AEB00376F38 /* content.js in Resources */,
+				287A317A30D38AEB00376F38 /* icon16.png in Resources */,
+				287A317C30D38AEB00376F38 /* ilias.js in Resources */,
+				287A318B30D38AEB00376F38 /* manifest.json in Resources */,
+				287A318430D38AEB00376F38 /* icon512.png in Resources */,
+				287A318D30D38AEB00376F38 /* icon120.png in Resources */,
+				287A318330D38AEB00376F38 /* icon48.png in Resources */,
+				287A318730D38AEB00376F38 /* icon128.png in Resources */,
+				287A318230D38AEB00376F38 /* popup.html in Resources */,
+				287A319030D38AEB00376F38 /* icon152.png in Resources */,
+				287A319430D38AEB00376F38 /* i18n.js in Resources */,
+				287A317B30D38AEB00376F38 /* icon167.png in Resources */,
+				287A317E30D38AEB00376F38 /* icon1024.png in Resources */,
+				287A319630D38AEB00376F38 /* icon180.png in Resources */,
+				287A319130D38AEB00376F38 /* _locales in Resources */,
+				287A317D30D38AEB00376F38 /* popup.js in Resources */,
+				287A319530D38AEB00376F38 /* icon32.png in Resources */,
+				287A318630D38AEB00376F38 /* config.js in Resources */,
+				287A318C30D38AEB00376F38 /* icon256.png in Resources */,
+				287A318830D38AEB00376F38 /* icon64.png in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		287A311830D38AEB00376F38 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				287A317230D38AEB00376F38 /* popup.css in Resources */,
+				287A317530D38AEB00376F38 /* service-worker.js in Resources */,
+				287A317130D38AEB00376F38 /* eduid.js in Resources */,
+				287A317630D38AEB00376F38 /* content.js in Resources */,
+				287A315D30D38AEB00376F38 /* icon16.png in Resources */,
+				287A315F30D38AEB00376F38 /* ilias.js in Resources */,
+				287A316E30D38AEB00376F38 /* manifest.json in Resources */,
+				287A316730D38AEB00376F38 /* icon512.png in Resources */,
+				287A317030D38AEB00376F38 /* icon120.png in Resources */,
+				287A316630D38AEB00376F38 /* icon48.png in Resources */,
+				287A316A30D38AEB00376F38 /* icon128.png in Resources */,
+				287A316530D38AEB00376F38 /* popup.html in Resources */,
+				287A317330D38AEB00376F38 /* icon152.png in Resources */,
+				287A317730D38AEB00376F38 /* i18n.js in Resources */,
+				287A315E30D38AEB00376F38 /* icon167.png in Resources */,
+				287A316130D38AEB00376F38 /* icon1024.png in Resources */,
+				287A317930D38AEB00376F38 /* icon180.png in Resources */,
+				287A317430D38AEB00376F38 /* _locales in Resources */,
+				287A316030D38AEB00376F38 /* popup.js in Resources */,
+				287A317830D38AEB00376F38 /* icon32.png in Resources */,
+				287A316930D38AEB00376F38 /* config.js in Resources */,
+				287A316F30D38AEB00376F38 /* icon256.png in Resources */,
+				287A316B30D38AEB00376F38 /* icon64.png in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		287A30ED30D38AEB00376F38 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				287A312930D38AEB00376F38 /* ViewController.swift in Sources */,
+				287A30F530D38AEB00376F38 /* AppDelegate.swift in Sources */,
+				287A30F730D38AEB00376F38 /* SceneDelegate.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		287A30FF30D38AEB00376F38 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				287A312A30D38AEB00376F38 /* ViewController.swift in Sources */,
+				287A310630D38AEB00376F38 /* AppDelegate.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		287A310C30D38AEB00376F38 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				287A312D30D38AEB00376F38 /* SafariWebExtensionHandler.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		287A311630D38AEB00376F38 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				287A312E30D38AEB00376F38 /* SafariWebExtensionHandler.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		287A311330D38AEB00376F38 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 287A310F30D38AEB00376F38 /* BetterIlias Companion Extension (iOS) */;
+			targetProxy = 287A311230D38AEB00376F38 /* PBXContainerItemProxy */;
+		};
+		287A311D30D38AEB00376F38 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 287A311930D38AEB00376F38 /* BetterIlias Companion Extension (macOS) */;
+			targetProxy = 287A311C30D38AEB00376F38 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin PBXVariantGroup section */
+		287A30E430D38AE800376F38 /* Main.html */ = {
+			isa = PBXVariantGroup;
+			children = (
+				287A30E530D38AE800376F38 /* Base */,
+			);
+			name = Main.html;
+			sourceTree = "<group>";
+		};
+		287A30F830D38AEB00376F38 /* LaunchScreen.storyboard */ = {
+			isa = PBXVariantGroup;
+			children = (
+				287A30F930D38AEB00376F38 /* Base */,
+			);
+			name = LaunchScreen.storyboard;
+			sourceTree = "<group>";
+		};
+		287A30FB30D38AEB00376F38 /* Main.storyboard */ = {
+			isa = PBXVariantGroup;
+			children = (
+				287A30FC30D38AEB00376F38 /* Base */,
+			);
+			name = Main.storyboard;
+			sourceTree = "<group>";
+		};
+		287A310730D38AEB00376F38 /* Main.storyboard */ = {
+			isa = PBXVariantGroup;
+			children = (
+				287A310830D38AEB00376F38 /* Base */,
+			);
+			name = Main.storyboard;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
+/* Begin XCBuildConfiguration section */
+		287A312F30D38AEB00376F38 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		287A313030D38AEB00376F38 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		287A313230D38AEB00376F38 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = RR69UV2QG5;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "iOS (Extension)/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "BetterIlias Companion Extension";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.2.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "ch.betterilias.companion.Extension";
+				PRODUCT_NAME = "BetterIlias Companion Extension";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		287A313330D38AEB00376F38 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = RR69UV2QG5;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "iOS (Extension)/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "BetterIlias Companion Extension";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.2.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "ch.betterilias.companion.Extension";
+				PRODUCT_NAME = "BetterIlias Companion Extension";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		287A313630D38AEB00376F38 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = RR69UV2QG5;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "iOS (App)/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "BetterIlias Companion";
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
+				INFOPLIST_KEY_UIMainStoryboardFile = Main;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.2.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+					"-framework",
+					WebKit,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "ch.betterilias.companion";
+				PRODUCT_NAME = "BetterIlias Companion";
+				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		287A313730D38AEB00376F38 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = RR69UV2QG5;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "iOS (App)/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "BetterIlias Companion";
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
+				INFOPLIST_KEY_UIMainStoryboardFile = Main;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.2.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+					"-framework",
+					WebKit,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "ch.betterilias.companion";
+				PRODUCT_NAME = "BetterIlias Companion";
+				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		287A313930D38AEB00376F38 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "macOS (Extension)/BetterIlias Companion.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = RR69UV2QG5;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "macOS (Extension)/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "BetterIlias Companion Extension";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 11.0;
+				MARKETING_VERSION = 1.2.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "ch.betterilias.companion.Extension";
+				PRODUCT_NAME = "BetterIlias Companion Extension";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		287A313A30D38AEB00376F38 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "macOS (Extension)/BetterIlias Companion.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = RR69UV2QG5;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "macOS (Extension)/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "BetterIlias Companion Extension";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 11.0;
+				MARKETING_VERSION = 1.2.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "ch.betterilias.companion.Extension";
+				PRODUCT_NAME = "BetterIlias Companion Extension";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		287A313D30D38AEB00376F38 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "macOS (App)/BetterIlias Companion.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = RR69UV2QG5;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "macOS (App)/Info.plist";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education";
+				INFOPLIST_KEY_CFBundleDisplayName = "BetterIlias Companion";
+				INFOPLIST_KEY_NSMainStoryboardFile = Main;
+				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 11.0;
+				MARKETING_VERSION = 1.2.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+					"-framework",
+					WebKit,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "ch.betterilias.companion";
+				PRODUCT_NAME = "BetterIlias Companion";
+				SDKROOT = macosx;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		287A313E30D38AEB00376F38 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "macOS (App)/BetterIlias Companion.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = RR69UV2QG5;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "macOS (App)/Info.plist";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education";
+				INFOPLIST_KEY_CFBundleDisplayName = "BetterIlias Companion";
+				INFOPLIST_KEY_NSMainStoryboardFile = Main;
+				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 11.0;
+				MARKETING_VERSION = 1.2.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+					"-framework",
+					WebKit,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "ch.betterilias.companion";
+				PRODUCT_NAME = "BetterIlias Companion";
+				SDKROOT = macosx;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		287A30E130D38AE800376F38 /* Build configuration list for PBXProject "BetterIlias Companion" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				287A312F30D38AEB00376F38 /* Debug */,
+				287A313030D38AEB00376F38 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		287A313130D38AEB00376F38 /* Build configuration list for PBXNativeTarget "BetterIlias Companion Extension (iOS)" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				287A313230D38AEB00376F38 /* Debug */,
+				287A313330D38AEB00376F38 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		287A313530D38AEB00376F38 /* Build configuration list for PBXNativeTarget "BetterIlias Companion (iOS)" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				287A313630D38AEB00376F38 /* Debug */,
+				287A313730D38AEB00376F38 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		287A313830D38AEB00376F38 /* Build configuration list for PBXNativeTarget "BetterIlias Companion Extension (macOS)" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				287A313930D38AEB00376F38 /* Debug */,
+				287A313A30D38AEB00376F38 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		287A313C30D38AEB00376F38 /* Build configuration list for PBXNativeTarget "BetterIlias Companion (macOS)" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				287A313D30D38AEB00376F38 /* Debug */,
+				287A313E30D38AEB00376F38 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 287A30DE30D38AE800376F38 /* Project object */;
+}
