@@ -1,0 +1,208 @@
+name: Safari Companion to App Store Connect
+
+# Manual only. Archives the Xcode project in safari-app/ for macOS and iOS,
+# signs automatically with an App Store Connect API key and uploads both builds
+# to App Store Connect (TestFlight). It never submits anything for App Review.
+#
+# Required repository secrets (Settings > Secrets and variables > Actions):
+#   ASC_KEY_ID      Key ID of the App Store Connect API key
+#   ASC_ISSUER_ID   Issuer ID shown above the key list in App Store Connect
+#   ASC_KEY_P8      Full contents of the downloaded AuthKey_<KEY_ID>.p8 file
+
+on:
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: Which builds to upload
+        type: choice
+        options: [both, macOS, iOS]
+        default: both
+      build_number:
+        description: Build number (CFBundleVersion). Empty = UTC timestamp, always increasing.
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: safari-app-store
+  cancel-in-progress: false
+
+env:
+  PROJECT: safari-app/BetterIlias Companion/BetterIlias Companion.xcodeproj
+  TEAM_ID: RR69UV2QG5
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      build_number: ${{ steps.build.outputs.number }}
+      platforms: ${{ steps.platforms.outputs.list }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that all three secrets exist
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          missing=0
+          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
+            if [ -z "${!name}" ]; then echo "::error::Repository secret $name is missing or empty."; missing=1; fi
+          done
+          if [ -n "$ASC_KEY_P8" ] && ! printf '%s' "$ASC_KEY_P8" | grep -q 'BEGIN PRIVATE KEY'; then
+            echo "::error::ASC_KEY_P8 does not look like a .p8 file. Paste the whole file, including the BEGIN/END PRIVATE KEY lines."
+            missing=1
+          fi
+          exit $missing
+      - name: Validate the extension package and version
+        run: |
+          python3 scripts/package_companions.py --browser safari --app-origin https://betterilias.ch --output "$RUNNER_TEMP/safari-package"
+          python3 scripts/validate_safari_package.py "$RUNNER_TEMP/safari-package/betterilias-safari.zip"
+          manifest=$(python3 -c "import json; print(json.load(open('extensions/safari/manifest.json'))['version'])")
+          versions=$(grep -o 'MARKETING_VERSION = [^;]*' "$PROJECT/project.pbxproj" | sort -u | sed 's/MARKETING_VERSION = //')
+          echo "Manifest version: $manifest. Xcode MARKETING_VERSION: $versions"
+          if [ "$versions" != "$manifest" ]; then
+            echo "::error::MARKETING_VERSION in the Xcode project ($versions) must equal manifest.json's version ($manifest)."
+            exit 1
+          fi
+      - id: build
+        name: Choose the build number
+        env:
+          REQUESTED: ${{ inputs.build_number }}
+        run: |
+          number="${REQUESTED:-$(date -u +%Y%m%d%H%M)}"
+          if ! [[ "$number" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+            echo "::error::Build number '$number' must be digits, optionally with up to two dots (for example 202612171530)."
+            exit 1
+          fi
+          echo "Build number: $number"
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+      - id: platforms
+        name: Choose platforms
+        env:
+          CHOICE: ${{ inputs.platforms }}
+        run: |
+          case "$CHOICE" in
+            macOS) list='["macOS"]' ;;
+            iOS) list='["iOS"]' ;;
+            *) list='["macOS","iOS"]' ;;
+          esac
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+
+  upload:
+    needs: prepare
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(needs.prepare.outputs.platforms) }}
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+      SCHEME: BetterIlias Companion (${{ matrix.platform }})
+      ARCHIVE: ${{ github.workspace }}/build/BetterIlias-Companion-${{ matrix.platform }}.xcarchive
+      LOGS: ${{ github.workspace }}/build/logs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select the newest released Xcode
+        run: |
+          echo "Installed Xcode versions:"; ls -d /Applications/Xcode*.app
+          xcode=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta' | sort -V | tail -1)
+          if [ -z "$xcode" ]; then echo "::error::No released Xcode found on this runner."; exit 1; fi
+          sudo xcode-select --switch "$xcode/Contents/Developer"
+          xcodebuild -version
+          echo "::notice::Using $(xcodebuild -version | head -1) ($xcode) for $PLATFORM, build $BUILD_NUMBER"
+
+      - name: Install the App Store Connect API key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$key"
+          echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
+          mkdir -p "$LOGS"
+
+      - name: Archive (${{ matrix.platform }})
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          if [ "$PLATFORM" = iOS ]; then destination='generic/platform=iOS'; else destination='generic/platform=macOS'; fi
+          if ! xcodebuild archive \
+              -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
+              -destination "$destination" -archivePath "$ARCHIVE" \
+              -allowProvisioningUpdates \
+              -authenticationKeyPath "$ASC_KEY_PATH" \
+              -authenticationKeyID "$ASC_KEY_ID" \
+              -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+              DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
+              CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+              > "$LOGS/archive-$PLATFORM.log" 2>&1; then
+            echo "::error::Archiving for $PLATFORM failed. The errors are below; the full log is in the run's artifacts."
+            grep -E 'error:|error -|Error Domain|No profiles|No signing certificate|requires a provisioning profile' "$LOGS/archive-$PLATFORM.log" | sort -u | head -50 || true
+            echo "----- last 80 lines -----"; tail -80 "$LOGS/archive-$PLATFORM.log"
+            exit 1
+          fi
+          tail -5 "$LOGS/archive-$PLATFORM.log"
+
+      - name: Upload to App Store Connect (${{ matrix.platform }})
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          options="$RUNNER_TEMP/ExportOptions.plist"
+          cat > "$options" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          plutil -lint "$options"
+          if ! xcodebuild -exportArchive \
+              -archivePath "$ARCHIVE" -exportOptionsPlist "$options" -exportPath "$RUNNER_TEMP/export" \
+              -allowProvisioningUpdates \
+              -authenticationKeyPath "$ASC_KEY_PATH" \
+              -authenticationKeyID "$ASC_KEY_ID" \
+              -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+              > "$LOGS/upload-$PLATFORM.log" 2>&1; then
+            echo "::error::Signing or uploading the $PLATFORM build failed. Apple's messages are below; the full log is in the run's artifacts."
+            grep -iE 'error|failed|invalid|ITMS-|Validation' "$LOGS/upload-$PLATFORM.log" | sort -u | head -60 || true
+            echo "----- last 80 lines -----"; tail -80 "$LOGS/upload-$PLATFORM.log"
+            exit 1
+          fi
+          tail -15 "$LOGS/upload-$PLATFORM.log"
+          echo "::notice::$PLATFORM build $BUILD_NUMBER uploaded. App Store Connect processes it before it appears in TestFlight."
+
+      - name: Remove the API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8
+
+      - name: Keep the build logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: xcode-logs-${{ matrix.platform }}
+          path: build/logs/
+          if-no-files-found: ignore
+          retention-days: 14

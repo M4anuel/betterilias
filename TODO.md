@@ -235,10 +235,13 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
   `BetterIlias Companion`, with no space between Better and Ilias.
 - [x] Declare a single bundled Safari service worker after build 16 treated the
   Manifest V3 background scripts as a persistent page. Omit both legacy keys.
-- [ ] Upload Safari Companion 1.1.3 to Apple's packager and verify TestFlight on
-  macOS and iPhone/iPad. Local WebKit/API simulations do not prove native signing,
+- [ ] Upload Safari Companion 1.2.0 from the Xcode project in `safari-app/` with the
+  manual `safari-app-store.yml` workflow (Apple's web packager only ever returned
+  "service error") and verify TestFlight on macOS and iPhone/iPad. Local WebKit/API simulations do not prove native signing,
   packaging, Safari permissions or physical-device background execution.
   See `docs/SAFARI_REBUILD_ANALYSIS.md`.
+- [ ] Update `tests/test_safari_popup_browser.py` (opt-in Playwright) to the
+  Safari 1.2.0 popup: SWITCH login default, cookie sync under advanced settings.
 
 - [x] Add the public feature request board, browser-owned voting/comments,
   shared forum composer, administrator moderation and bounded image storage.
