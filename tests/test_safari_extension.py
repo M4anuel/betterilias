@@ -21,7 +21,8 @@ def test_locale_generation_does_not_overwrite_safari_client():
         pytest.skip('Node is required for the locale generator')
     root = Path(__file__).resolve().parents[1]
     resources = [root / 'extensions/safari' / name for name in
-                 ('manifest.json', 'config.js', 'core.js', 'background.js', 'content.js', 'ilias.js', 'popup.html', 'popup.css', 'popup.js')]
+                 ('manifest.json', 'config.js', 'core.js', 'unibe.js', 'background.js', 'content.js', 'ilias.js', 'eduid.js',
+                  'popup.html', 'popup.css', 'popup.js')]
     before = [path.read_bytes() for path in resources]
     result = subprocess.run([node, 'scripts/sync-extension-locales.mjs'], cwd=root, capture_output=True, text=True, encoding='utf-8')
     assert result.returncode == 0, result.stdout + result.stderr

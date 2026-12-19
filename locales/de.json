@@ -2360,6 +2360,8 @@
   "safari.status.error": "Die Prüfung ist nicht verfügbar. Prüfe Verbindung und Server und versuche es erneut.",
   "safari.status.busy": "Eine andere Prüfung läuft noch. Versuche es in Kürze erneut.",
   "safari.status.disabled": "Automatische Prüfungen sind aus. Verbinde dich manuell mit Jetzt synchronisieren.",
+  "safari.advanced": "Erweiterte Einstellungen",
+  "safari.eduid_access": "Safari benötigt Zugriff auf login.eduid.ch und betterilias.ch, um die SWITCH-Anmeldung abzuschliessen. Erlaube beide Websites und melde dich erneut an.",
   "Kategorie": "Kategorie",
   "Kategorien": "Kategorien",
   "Kurs": "Kurs",

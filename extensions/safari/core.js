@@ -42,16 +42,33 @@ globalThis.SafariCompanion = (() => {
     try { await api.action?.setBadgeText?.({ text: value === 'error' ? '!' : '' }); } catch { /* optional on iOS */ }
     return publicState(result);
   }
-  async function cookies() {
-    let found;
-    try {
-      if (api.permissions?.contains && !await api.permissions.contains({ origins: [ILIAS + '/*', new URL(config.serverUrl).origin + '/*'] })) throw new Error('permission');
-      found = await api.cookies.getAll({ url: ILIAS + '/' });
-    } catch { throw new Error('permission'); }
-    const selected = Object.fromEntries(found.filter(cookie => {
+  async function cookieStores() {
+    // Safari keeps one cookie store per profile, and cookies.getAll without a
+    // storeId reads only the first one. Read the profile of the focused tab, so
+    // a popup in one profile never syncs another profile's ILIAS account.
+    // Without a focused tab in any store, try each profile in order.
+    let stores, active;
+    try { stores = await api.cookies.getAllCookieStores?.(); } catch { stores = undefined; }
+    if (!Array.isArray(stores) || stores.length < 2) return [undefined];
+    try { [active] = await api.tabs.query({ active: true, lastFocusedWindow: true }); } catch { active = undefined; }
+    const focused = active?.id == null ? undefined : stores.find(store => (store.tabIds || []).includes(active.id));
+    return focused ? [focused.id] : stores.map(store => store.id);
+  }
+  function authCookies(found) {
+    return Object.fromEntries(found.filter(cookie => {
       const domain = cookie.domain?.replace(/^\./, '');
       return cookie.value && authCookie(cookie.name) && (!domain || new URL(ILIAS).hostname === domain || new URL(ILIAS).hostname.endsWith('.' + domain));
     }).map(cookie => [cookie.name, cookie.value]));
+  }
+  async function cookies() {
+    let selected = {};
+    try {
+      if (api.permissions?.contains && !await api.permissions.contains({ origins: [ILIAS + '/*', new URL(config.serverUrl).origin + '/*'] })) throw new Error('permission');
+      for (const storeId of await cookieStores()) {
+        selected = authCookies(await api.cookies.getAll(storeId === undefined ? { url: ILIAS + '/' } : { url: ILIAS + '/', storeId }));
+        if (selected.PHPSESSID) break;
+      }
+    } catch { throw new Error('permission'); }
     if (!selected.ilClientId) selected.ilClientId = 'ilias3_unibe';
     return selected;
   }
@@ -163,6 +180,16 @@ globalThis.SafariCompanion = (() => {
       status: values.autoSyncEnabled === false ? 'disabled' : 'unknown' }));
     return publicState(await state());
   }
+  async function setLanguage(language) {
+    // Language alone must not reset a verified status or invalidate pending work.
+    if (['de', 'en'].includes(language)) await patch({ language });
+    return publicState(await state());
+  }
+  async function forget() {
+    // Logout: drop the cookie-mode credential and stop automatic restoration.
+    await patch(current => ({ sessionId: null, fingerprint: null, attemptFingerprint: null, lastSync: 0, userName: '',
+      status: 'login', revision: current.revision + 1 }));
+  }
   async function openApp() {
     const checked = await sync(true);
     if (checked.status !== 'connected') return checked;
@@ -185,5 +212,5 @@ globalThis.SafariCompanion = (() => {
     try { if (api.alarms?.get && api.alarms?.create && !await api.alarms.get(ALARM)) await api.alarms.create(ALARM, { periodInMinutes: 5 }); }
     catch { /* Activity/manual sync remain available. */ }
   }
-  return { config, ILIAS, ALARM, origin, authCookie, state, publicState, sync, manualSync, preferences, openApp, alarm, request };
+  return { config, ILIAS, ALARM, origin, authCookie, cookieStores, state, publicState, sync, manualSync, preferences, setLanguage, forget, openApp, alarm, request };
 })();

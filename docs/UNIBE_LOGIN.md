@@ -38,7 +38,9 @@ UniBE login works independently of the optional UniSport navigation flag.
 `UNISPORT_ENABLED` still controls UniSport frontend/navigation and offer APIs.
 The shared login is available only for the fixed UniBE ILIAS instance; custom
 ILIAS installations can use the documented deprecated browser-cookie fallback.
-Safari retains its existing browser-cookie workflow and has no shared UniBE login.
+Safari Companion 1.2.0 uses the same shared login by default (see
+[the Safari README](../extensions/safari/README.md)); its browser-cookie sync is the
+deprecated option there too.
 
 ## Implementation and isolation
 

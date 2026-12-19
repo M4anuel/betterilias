@@ -2369,6 +2369,8 @@
   "safari.status.error": "Verification is unavailable. Check your connection and server, then retry.",
   "safari.status.busy": "Another check is still running. Try again shortly.",
   "safari.status.disabled": "Automatic checks are off. Use Sync now to connect manually.",
+  "safari.advanced": "Advanced settings",
+  "safari.eduid_access": "Safari needs access to login.eduid.ch and betterilias.ch to finish the SWITCH sign-in. Allow both websites, then sign in again.",
   "Kategorie": "Category",
   "Kategorien": "Categories",
   "Kurs": "Course",

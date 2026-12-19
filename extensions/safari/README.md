@@ -1,4 +1,4 @@
-# BetterIlias Companion for Safari 1.1.3
+# BetterIlias Companion for Safari 1.2.0
 
 An independently authored Safari Web Extension for macOS and iPhone/iPad,
 requiring Safari/iOS 16.4 or later. The manifest explicitly declares one service
@@ -15,11 +15,17 @@ From the repository root, use a fresh output directory:
 
 ```powershell
 node scripts/sync-extension-locales.mjs
-python scripts/package_companions.py --browser safari --app-origin https://betterilias.ch --output scratch/safari-1.1.3-upload
-python scripts/validate_safari_package.py scratch/safari-1.1.3-upload/betterilias-safari.zip
+python scripts/package_companions.py --browser safari --app-origin https://betterilias.ch --output scratch/safari-1.2.0-upload
+python scripts/validate_safari_package.py scratch/safari-1.2.0-upload/betterilias-safari.zip
 ```
 
-Upload `betterilias-safari.zip` through App Store Connect > Users and Access >
+Apple's web-based Safari Web Extension Packager ended every build in "service
+error" without a log, so it is no longer used. The Xcode project in
+[`safari-app/`](../../safari-app/README.md) references these files directly and the
+manual `safari-app-store.yml` workflow uploads it. The ZIP stays the reference for
+which files ship; the workflow validates it first.
+
+Formerly: upload `betterilias-safari.zip` through App Store Connect > Users and Access >
 Xcode Cloud > Safari Web Extension Packager. Use the ZIP itself, not the containing
 output directory, a Chrome/Firefox ZIP or the validation report. Keep the existing
 `ch.betterilias.companion` app record/bundle ID. Version 1.1.3 explicitly declares
@@ -41,19 +47,28 @@ needed for the standard package.
 
 ## Enable and use
 
+Since 1.2.0 the default is the shared SWITCH/UniBE login of the Chrome/Firefox
+Companion ([UNIBE_LOGIN.md](../../docs/UNIBE_LOGIN.md)); the server keeps the
+SWITCH `offline_access` token, the extension only BetterIlias capabilities.
+
 1. Enable the extension in Safari settings.
-2. Allow website access to `ilias.unibe.ch` and the configured BetterIlias host.
-3. Sign in to ILIAS normally, then choose **Sync now** in the popup.
-4. Choose **Open BetterIlias**. A newly verified, single-use handoff connects it.
+2. Open the popup and choose **Log in**. Allow `login.eduid.ch` and the
+   BetterIlias host when Safari asks: the extension must read SWITCH's reply
+   on `login.eduid.ch`.
+3. Sign in on the official SWITCH page. `eduid.js` takes SWITCH's reply form
+   off the page in the login tab the extension opened (never login fields), so
+   Safari does not try to open the UniBE app; the server exchanges it.
+4. A `unibe.ch` affiliation is chosen and ILIAS connected automatically;
+   otherwise choose the affiliation in the popup. A different ILIAS account
+   than the open app's needs confirmation.
+5. **Open BetterIlias**. Logout in the popup or app ends both connections.
 
-**Sync now** also reconnects already-open app tabs. If a tab predates installation
-and has no content receiver, this explicit action uses a new handoff and reloads
-that tab. Automatic checks and Open BetterIlias do not force-reload editor tabs.
-
-Automatic mode checks relevant tab activity and page loads. Optional alarms are
-best effort; Safari may suspend background execution. Manual sync always remains
-available. The popup provides permission instructions and separate retry feedback.
-German/English, dark/light mode, touch targets and Dynamic Type are supported.
+**Use browser cookies (deprecated)** under advanced settings restores the
+previous flow: sign in to ILIAS in Safari, then **Sync session with
+BetterIlias**; automatic checks follow tab activity and optional alarms. In
+SWITCH mode no ILIAS cookies are read or synced. Cookie mode reads the cookie
+store of the focused tab's Safari profile. UniSport participant lists and the
+server presets of the Chrome/Firefox popup are not part of the Safari client.
 
 ## Development and release acceptance
 

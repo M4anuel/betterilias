@@ -11,7 +11,7 @@ import zipfile
 import runpy
 
 ROOT = Path(__file__).resolve().parents[1]
-SAFARI_FILES = ('manifest.json', 'config.js', 'core.js', 'background.js', 'content.js', 'ilias.js',
+SAFARI_FILES = ('manifest.json', 'config.js', 'core.js', 'unibe.js', 'background.js', 'content.js', 'ilias.js', 'eduid.js',
                 'popup.html', 'popup.css', 'popup.js', 'i18n.js', '_locales',
                 'icon16.png', 'icon32.png', 'icon48.png', 'icon64.png', 'icon120.png', 'icon128.png',
                 'icon152.png', 'icon167.png', 'icon180.png', 'icon256.png', 'icon512.png', 'icon1024.png')
@@ -85,17 +85,17 @@ def package(origin, output, browser='all'):
                     shutil.copyfile(source, target / name)
             (target / 'config.js').write_text('globalThis.SafariCompanionConfig = Object.freeze(' +
                 json.dumps({'serverUrl': origin, 'frontendUrl': origin}) + ');\n', encoding='utf-8')
-            sources = ('config.js', 'core.js', 'background.js')
-            worker = '// Generated from Safari-owned config.js, core.js and background.js. Do not edit.\n'
+            sources = ('config.js', 'core.js', 'unibe.js', 'background.js')
+            worker = '// Generated from Safari-owned config.js, core.js, unibe.js and background.js. Do not edit.\n'
             worker += '\n;\n'.join('// ' + name + '\n' + (target / name).read_text(encoding='utf-8') for name in sources) + '\n'
             (target / 'service-worker.js').write_text(worker, encoding='utf-8')
             # The upload has exactly one background entry, with its own config
             # embedded. Retain config.js separately for the popup/page bridge.
-            (target / 'core.js').unlink()
-            (target / 'background.js').unlink()
+            for name in ('core.js', 'unibe.js', 'background.js'):
+                (target / name).unlink()
             path = target / 'manifest.json'
             manifest = json.loads(path.read_text(encoding='utf-8'))
-            manifest['host_permissions'] = ['https://ilias.unibe.ch/*', origin + '/*']
+            manifest['host_permissions'] = ['https://ilias.unibe.ch/*', origin + '/*', 'https://login.eduid.ch/*']
             manifest['content_scripts'][0]['matches'] = [origin + '/*']
             path.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
             validate = runpy.run_path(str(ROOT / 'scripts/validate_safari_package.py'))['validate']
