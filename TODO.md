@@ -242,6 +242,14 @@ Unchecked items are unfinished; completed work is listed separately below. Curre
   See `docs/SAFARI_REBUILD_ANALYSIS.md`.
 - [ ] Update `tests/test_safari_popup_browser.py` (opt-in Playwright) to the
   Safari 1.2.0 popup: SWITCH login default, cookie sync under advanced settings.
+- [ ] Open a pull request from `feat/safari-xcode-app` into `develop` and check CI
+  (the Python Safari tests were not run locally).
+- [ ] Add repository secrets `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_P8` from
+  App Store Connect → Users and Access → Integrations → App Store Connect API →
+  Team Keys (Admin access).
+- [ ] Get `safari-app-store.yml` onto `main` (workflow_dispatch only shows
+  "Run workflow" for workflows on the default branch), then run "Safari
+  Companion to App Store Connect" under Actions.
 
 - [x] Add the public feature request board, browser-owned voting/comments,
   shared forum composer, administrator moderation and bounded image storage.
